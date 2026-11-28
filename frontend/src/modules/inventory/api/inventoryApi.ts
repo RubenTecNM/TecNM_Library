@@ -67,6 +67,11 @@ export async function updateBookStatus(
   await http.put(`/books/${bookId}/status`, payload)
 }
 
+export async function getShelves(): Promise<{ id: number; name: string }[]> {
+  const response = await http.get<{ id: number; name: string }[]>('/books/shelves')
+  return Array.isArray(response.data) ? response.data : []
+}
+
 export async function createShelf(name: string): Promise<{ id: number; name: string }> {
   const response = await http.post<{ id: number; name: string }>('/books/shelves', { name })
   return response.data

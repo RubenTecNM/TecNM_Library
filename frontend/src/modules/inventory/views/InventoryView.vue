@@ -7,6 +7,7 @@ import {
   createTopic,
   getInventoryMetrics,
   getNextAvailableFolio,
+  getShelves,
   getTopics,
   searchBooks,
   updateBook,
@@ -493,13 +494,89 @@ const activeBookId = ref<number>(1)
 const showFichaModal = ref(false)
 const showEditarFichaModal = ref(false)
 const showCambiarEstadoModal = ref(false)
+const showBajaModal = ref(false)
 const showNewBookModal = ref(false)
 const showEstanteModal = ref(false)
 const showTemasModal = ref(false)
 const feedbackMessage = ref('')
 
 const estanteCodigo = ref('')
+const estanteError = ref('')
 const temaNombre = ref('')
+const bajaMotivo = ref('')
+
+const DEFAULT_SHELVES = [
+  '1.1.1',
+  '1.1.2',
+  '1.1.3',
+  '1.1.4',
+  '1.1.5',
+  '1.2.1',
+  '2.1.1',
+  '3.1.1',
+  '4.2.1',
+  '6.2.3',
+  '8.3.5',
+]
+
+function cleanShelfCode(value: string): string {
+  return value.trim().replace(/^Estante\s+/i, '').trim()
+}
+
+function parseShelfCoordinates(code: string): [number, number, number] | null {
+  const clean = cleanShelfCode(code)
+  const parts = clean.split('.').map((p) => p.trim())
+  if (parts.length !== 3) return null
+  const r = Number.parseInt(parts[0], 10)
+  const c = Number.parseInt(parts[1], 10)
+  const l = Number.parseInt(parts[2], 10)
+  if (Number.isNaN(r) || Number.isNaN(c) || Number.isNaN(l)) return null
+  if (!/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1]) || !/^\d+$/.test(parts[2])) return null
+  return [r, c, l]
+}
+
+function compareShelves(a: string, b: string): number {
+  const ca = parseShelfCoordinates(a)
+  const cb = parseShelfCoordinates(b)
+  if (ca && cb) {
+    if (ca[0] !== cb[0]) return ca[0] - cb[0]
+    if (ca[1] !== cb[1]) return ca[1] - cb[1]
+    return ca[2] - cb[2]
+  }
+  if (ca) return -1
+  if (cb) return 1
+  return a.localeCompare(b, 'es-MX', { numeric: true })
+}
+
+const availableShelves = ref<string[]>([...DEFAULT_SHELVES].sort(compareShelves))
+
+const nextConsecutiveShelfCode = computed<string>(() => {
+  const parsed = availableShelves.value
+    .map((s) => parseShelfCoordinates(s))
+    .filter((coords): coords is [number, number, number] => coords !== null)
+  if (parsed.length === 0) return '1.1.1'
+  parsed.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
+  const [rack, col, level] = parsed[parsed.length - 1]
+  if (level < 5) return `${rack}.${col}.${level + 1}`
+  if (col < 3) return `${rack}.${col + 1}.1`
+  return `${rack + 1}.1.1`
+})
+
+async function fetchShelves() {
+  try {
+    const apiShelves = await getShelves()
+    const merged = new Set<string>(availableShelves.value.map(cleanShelfCode))
+    for (const item of apiShelves) {
+      const code = cleanShelfCode(item?.name ?? '')
+      if (code) {
+        merged.add(code)
+      }
+    }
+    availableShelves.value = Array.from(merged).sort(compareShelves)
+  } catch {
+    // Mantiene la lista local ordenada si el backend no responde
+  }
+}
 
 const DEFAULT_TOPICS = [
   'Ingeniería de Software',
@@ -909,34 +986,55 @@ async function applyDirectStatusChange() {
   }
 }
 
-async function darDeBajaActiveBook() {
-  if (isSubmitting.value || !activeBook.value) return
-  const book = activeBook.value
-  const confirmed = window.confirm(
-    `¿Confirmas dar de baja el ejemplar "${book.title}" (Folio: ${book.folio})?\n\nSu estado cambiará a "En proceso de baja" y se reflejará en el contador EN BAJA.`,
-  )
-  if (!confirmed) return
+function openBajaModal() {
+  if (!activeBook.value) return
+  bajaMotivo.value = ''
+  showBajaModal.value = true
+}
 
+function closeBajaModal() {
+  showBajaModal.value = false
+}
+
+async function confirmBajaEjemplar() {
+  if (isSubmitting.value || !activeBook.value) return
+  const motivo = bajaMotivo.value.trim()
+  if (!motivo) return
+
+  const book = activeBook.value
   isSubmitting.value = true
   try {
     const newStatus: BookStatusKey = 'baja'
     const statusId = STATUS_META[newStatus].id
+    const updatedNote = book.note
+      ? `${book.note} • Motivo de baja: ${motivo}`
+      : `Motivo de baja: ${motivo}`
 
     try {
       await updateBookStatus(book.id, {
         statusId,
-        note: book.note,
+        note: updatedNote,
       })
-      void fetchMetrics()
+      await fetchMetrics()
     } catch {
-      // Continúa actualizando estado local si la API no está conectada
+      // Actualiza métricas locales si la API no está conectada
+      if (!usingApiData.value && book.status !== 'baja') {
+        if (book.status === 'disponible') baseMetrics.value.availableCount = Math.max(0, baseMetrics.value.availableCount - 1)
+        if (book.status === 'prestado') baseMetrics.value.borrowedCount = Math.max(0, baseMetrics.value.borrowedCount - 1)
+        if (book.status === 'reparacion') baseMetrics.value.repairCount = Math.max(0, baseMetrics.value.repairCount - 1)
+        if (book.status === 'catalogo') baseMetrics.value.catalogCount = Math.max(0, baseMetrics.value.catalogCount - 1)
+        baseMetrics.value.discardCount += 1
+      }
     }
 
     const updatedAvailability = availabilityByStatus(newStatus)
     book.status = newStatus
+    book.note = updatedNote
     book.available = updatedAvailability.text
     book.barWidth = updatedAvailability.width
-    feedbackMessage.value = `Ejemplar "${book.title}" (Folio ${book.folio}) cambiado a estado "En proceso de baja".`
+    book.recommendation = `Dictamen de baja registrado. Motivo: ${motivo}.`
+    feedbackMessage.value = `Ejemplar "${book.title}" (Folio ${book.folio}) dado de baja por: ${motivo}.`
+    showBajaModal.value = false
   } finally {
     isSubmitting.value = false
   }
@@ -948,6 +1046,10 @@ function openEditarFichaModal() {
   if (currentTopic && !availableTopics.value.includes(currentTopic)) {
     availableTopics.value = [...availableTopics.value, currentTopic].sort((a, b) => a.localeCompare(b, 'es-MX'))
   }
+  const currentShelf = cleanShelfCode(activeBook.value.shelf || availableShelves.value[0] || '1.1.1')
+  if (currentShelf && !availableShelves.value.includes(currentShelf)) {
+    availableShelves.value = [...availableShelves.value, currentShelf].sort(compareShelves)
+  }
   editForm.value = {
     folio: activeBook.value.folio,
     status: activeBook.value.status,
@@ -956,7 +1058,7 @@ function openEditarFichaModal() {
     note: activeBook.value.note,
     dewey: activeBook.value.dewey,
     cutter: activeBook.value.cutter,
-    shelf: activeBook.value.shelf,
+    shelf: currentShelf,
     topic: currentTopic,
     recommendation: activeBook.value.recommendation,
   }
@@ -1147,28 +1249,67 @@ async function saveNewBook(keepOpen = false) {
 }
 
 function openEstanteModal() {
-  estanteCodigo.value = ''
+  estanteError.value = ''
+  estanteCodigo.value = nextConsecutiveShelfCode.value
   showEstanteModal.value = true
 }
 
 function closeEstanteModal() {
+  estanteError.value = ''
   showEstanteModal.value = false
 }
 
 async function saveNewEstante() {
   if (isSubmitting.value) return
-  const codigo = estanteCodigo.value.trim()
+  estanteError.value = ''
+  const codigo = cleanShelfCode(estanteCodigo.value)
   if (!codigo) return
+
+  const coords = parseShelfCoordinates(codigo)
+  if (!coords || coords[0] < 1) {
+    estanteError.value = 'El código debe tener formato numérico Estante.Columna.Repisa (ej. 1.1.1, 8.3.5, 9.1.1).'
+    return
+  }
+  if (coords[1] < 1 || coords[1] > 3) {
+    estanteError.value = `La columna "${coords[1]}" no es válida: cada estante tiene 3 columnas (1 a 3).`
+    return
+  }
+  if (coords[2] < 1 || coords[2] > 5) {
+    estanteError.value = `La repisa "${coords[2]}" no es válida: cada columna tiene 5 repisas (1 a 5).`
+    return
+  }
+
+  const normalizedCode = `${coords[0]}.${coords[1]}.${coords[2]}`
+  if (availableShelves.value.some((s) => cleanShelfCode(s) === normalizedCode)) {
+    estanteError.value = `El estante "${normalizedCode}" ya existe en el catálogo. Siguiente consecutivo sugerido: ${nextConsecutiveShelfCode.value}.`
+    return
+  }
 
   isSubmitting.value = true
   try {
     try {
-      await createShelf(codigo)
-    } catch {
-      // Continúa en modo local si el backend no está disponible
+      await createShelf(normalizedCode)
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 409) {
+        const msg = (error.response.data as { message?: string })?.message
+        estanteError.value = msg || `El estante "${normalizedCode}" ya existe en el catálogo.`
+        return
+      }
+      if (axios.isAxiosError(error) && error.response?.status === 400) {
+        const msg = (error.response.data as { message?: string })?.message
+        if (msg) {
+          estanteError.value = msg
+          return
+        }
+      }
     }
+
+    if (!availableShelves.value.includes(normalizedCode)) {
+      availableShelves.value = [...availableShelves.value, normalizedCode].sort(compareShelves)
+    }
+    void fetchShelves()
     showEstanteModal.value = false
-    feedbackMessage.value = `Estante "${codigo}" registrado correctamente en el catálogo.`
+    feedbackMessage.value = `Estante "${normalizedCode}" registrado y ordenado en el selector de estantes.`
   } finally {
     isSubmitting.value = false
   }
@@ -1212,7 +1353,9 @@ async function saveNewTema() {
 
 function handleEscapeKey(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
-  if (showCambiarEstadoModal.value) {
+  if (showBajaModal.value) {
+    closeBajaModal()
+  } else if (showCambiarEstadoModal.value) {
     closeCambiarEstadoModal()
   } else if (showEditarFichaModal.value) {
     closeEditarFichaModal()
@@ -1240,7 +1383,7 @@ watch([selectedStatus, sortBy, searchField], () => {
 })
 
 onMounted(() => {
-  void Promise.all([executeBackendSearch(), fetchMetrics(), fetchTopics()])
+  void Promise.all([executeBackendSearch(), fetchMetrics(), fetchTopics(), fetchShelves()])
   window.addEventListener('keydown', handleEscapeKey)
 })
 
@@ -1907,11 +2050,11 @@ onBeforeUnmount(() => {
                   </button>
                   <button
                     type="button"
-                    class="h-11 px-4 bg-white hover:bg-slate-50 text-primary border-2 border-primary/25 hover:border-primary font-label-sm text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm active:scale-[0.99] cursor-pointer disabled:opacity-50"
+                    class="h-11 px-4 bg-rose-50 hover:bg-[#FEE2E2] text-[#DC2626] border border-[#DC2626]/30 hover:border-[#DC2626]/50 font-label-sm text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm active:scale-[0.99] cursor-pointer disabled:opacity-50"
                     :disabled="isSubmitting || activeBook.status === 'baja'"
-                    @click="darDeBajaActiveBook"
+                    @click="openBajaModal"
                   >
-                    <span class="material-symbols-outlined text-lg text-primary">delete</span>
+                    <span class="material-symbols-outlined text-lg text-[#DC2626]">delete_forever</span>
                     <span>Dar de Baja</span>
                   </button>
                 </div>
@@ -1927,6 +2070,100 @@ onBeforeUnmount(() => {
                 Cerrar Ficha
               </button>
             </div>
+          </div>
+        </div>
+
+        <!-- Modal: Confirmar Baja (Stitch Design) -->
+        <div
+          v-if="showBajaModal && activeBook"
+          id="bajaModal"
+          class="fixed inset-0 z-50 bg-[#001838]/70 backdrop-blur-sm flex items-center justify-center p-4 transition-all"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bajaModalTitle"
+          @click.self="closeBajaModal"
+        >
+          <div class="bg-white max-w-lg w-full rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden max-h-[92vh]">
+            <div class="bg-[#002351] text-white px-6 py-4 flex items-center justify-between border-b border-[#C5A059]/40">
+              <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-tecnm-gold">
+                  <span class="material-symbols-outlined text-lg">delete_forever</span>
+                </span>
+                <h3 id="bajaModalTitle" class="font-headline-sm !text-sm font-bold tracking-wide text-white">
+                  Confirmar Baja
+                </h3>
+              </div>
+              <button
+                type="button"
+                class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+                title="Cerrar (✕)"
+                aria-label="Cerrar"
+                @click="closeBajaModal"
+              >
+                <span class="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <form id="formBajaEjemplar" class="p-6 overflow-y-auto flex flex-col gap-4 text-xs" @submit.prevent="confirmBajaEjemplar">
+              <div class="p-3.5 bg-rose-50/70 rounded-xl border border-rose-200 flex flex-col gap-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-rose-800 font-bold text-[10.5px] uppercase tracking-wider flex items-center gap-1">
+                    <span class="material-symbols-outlined text-sm text-rose-600">warning</span>
+                    Ejemplar sujeto a dictamen
+                  </span>
+                  <span id="bajaBookFolio" class="font-citation-code text-[11px] text-primary font-bold bg-white px-2 py-0.5 rounded border border-rose-200">
+                    Folio: {{ activeBook.folio }}
+                  </span>
+                </div>
+                <p id="bajaBookTitle" class="font-bold !text-primary text-sm leading-snug">
+                  {{ activeBook.title }}
+                </p>
+                <div class="flex items-center justify-between pt-2 border-t border-rose-200 text-slate-600 font-body-sm text-[11px]">
+                  <span class="flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[14px] text-slate-500">person</span>
+                    <span id="bajaBookAuthor" class="font-medium text-slate-700">{{ activeBook.author }}</span>
+                  </span>
+                  <span class="flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[14px] text-tecnm-gold">shelves</span>
+                    <span id="bajaBookShelf" class="font-semibold text-primary font-citation-code">Estante {{ activeBook.shelf }}</span>
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label class="block font-bold text-slate-700 mb-1.5" for="bajaMotivo">
+                  Motivo de Baja: <span class="text-rose-600">*</span>
+                </label>
+                <input
+                  id="bajaMotivo"
+                  v-model="bajaMotivo"
+                  name="bajaMotivo"
+                  class="inventory-input w-full !h-11 !min-h-0 !px-3.5 !py-0 bg-white text-slate-800 !rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
+                  placeholder="Ej. Daño irreparable / Extravío"
+                  required
+                  type="text"
+                />
+              </div>
+
+              <div class="pt-4 border-t border-slate-200 flex items-center justify-end gap-3 mt-1">
+                <button
+                  type="button"
+                  class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 font-bold transition-colors whitespace-nowrap"
+                  :disabled="isSubmitting"
+                  @click="closeBajaModal"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  class="px-6 py-2.5 rounded-xl bg-primary hover:bg-[#184580] text-white font-bold transition-all shadow-md flex items-center gap-1.5 active:scale-95 border border-[#C5A059]/40 whitespace-nowrap disabled:opacity-60"
+                  :disabled="isSubmitting"
+                >
+                  <span class="material-symbols-outlined text-sm text-tecnm-gold-light">check</span>
+                  <span>Confirmar Baja</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
 
@@ -2053,13 +2290,16 @@ onBeforeUnmount(() => {
                 </div>
                 <div>
                   <label class="block font-bold text-slate-700 mb-1" for="editShelf">Estante Físico:</label>
-                  <input
+                  <select
                     id="editShelf"
                     v-model="editForm.shelf"
-                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-bold focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
+                    class="inventory-select w-full !h-10 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-bold focus:ring-2 focus:ring-primary focus:border-primary !text-xs cursor-pointer"
                     required
-                    type="text"
-                  />
+                  >
+                    <option v-for="shelfOption in availableShelves" :key="shelfOption" :value="shelfOption">
+                      Estante {{ shelfOption }}
+                    </option>
+                  </select>
                 </div>
               </div>
 
@@ -2318,14 +2558,16 @@ onBeforeUnmount(() => {
                   <label class="block font-bold text-slate-700 mb-1" for="newShelf">
                     Estante Físico: <span class="text-rose-600">*</span>
                   </label>
-                  <input
+                  <select
                     id="newShelf"
                     v-model="newBookForm.shelf"
-                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-bold focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                    placeholder="Ej. 1.1.1 a 8.3.5 (Estante.Columna.Repisa)"
+                    class="inventory-select w-full !h-10 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-bold focus:ring-2 focus:ring-primary focus:border-primary !text-xs cursor-pointer"
                     required
-                    type="text"
-                  />
+                  >
+                    <option v-for="shelfOption in availableShelves" :key="shelfOption" :value="shelfOption">
+                      Estante {{ shelfOption }}
+                    </option>
+                  </select>
                 </div>
                 <div>
                   <label class="block font-bold text-slate-700 mb-1" for="newDewey">
@@ -2452,17 +2694,31 @@ onBeforeUnmount(() => {
 
             <form class="p-6 flex flex-col gap-4 text-xs" @submit.prevent="saveNewEstante">
               <div>
-                <label class="block font-bold text-slate-700 mb-1" for="estanteCodigo">
-                  Código del Estante: <span class="text-rose-600">*</span>
-                </label>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block font-bold text-slate-700" for="estanteCodigo">
+                    Código del Estante: <span class="text-rose-600">*</span>
+                  </label>
+                  <span class="font-citation-code text-[11px] font-semibold text-primary bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
+                    Siguiente consecutivo: {{ nextConsecutiveShelfCode }}
+                  </span>
+                </div>
                 <input
                   id="estanteCodigo"
                   v-model="estanteCodigo"
                   class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-bold focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                  placeholder="Ej. 1.1.1 hasta 8.3.5 (Estante.Columna.Repisa)"
+                  :placeholder="`Ej. ${nextConsecutiveShelfCode} (Estante.Columna 1-3.Repisa 1-5)`"
                   required
                   type="text"
+                  @input="estanteError = ''"
                 />
+                <p
+                  v-if="estanteError"
+                  class="mt-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
+                  role="alert"
+                >
+                  <span class="material-symbols-outlined text-sm text-rose-600">error</span>
+                  <span>{{ estanteError }}</span>
+                </p>
               </div>
 
               <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5 mt-2">

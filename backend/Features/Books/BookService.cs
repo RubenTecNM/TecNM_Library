@@ -16,7 +16,7 @@ public interface IBookService
     Task<bool> UpdateStatusAsync(int id, UpdateBookStatusRequest req);
     Task<bool> SoftDeleteAsync(int id);
     Task<IReadOnlyList<ShelfDto>> GetShelvesAsync();
-    Task<(ShelfDto? Shelf, string? Error)> CreateShelfAsync(CreateShelfRequest req);
+    Task<(ShelfDto? Shelf, string? Error, bool IsConflict)> CreateShelfAsync(CreateShelfRequest req);
     Task<IReadOnlyList<TopicDto>> GetTopicsAsync();
     Task<(TopicDto? Topic, string? Error)> CreateTopicAsync(CreateTopicRequest req);
     Task<IReadOnlyList<BookStatusDto>> GetStatusesAsync();
@@ -361,22 +361,106 @@ public sealed class BookService(TecNMDbContext db) : IBookService
 
     public async Task<IReadOnlyList<ShelfDto>> GetShelvesAsync()
     {
-        return await db.Shelves
+        var shelves = await db.Shelves
             .AsNoTracking()
-            .OrderBy(s => s.Id)
             .Select(s => new ShelfDto(s.Id, s.Name))
             .ToListAsync();
+
+        return shelves
+            .OrderBy(s => ParseShelfCoordinates(s.Name).Rack)
+            .ThenBy(s => ParseShelfCoordinates(s.Name).Column)
+            .ThenBy(s => ParseShelfCoordinates(s.Name).Level)
+            .ThenBy(s => s.Name)
+            .ToList();
     }
 
-    public async Task<(ShelfDto? Shelf, string? Error)> CreateShelfAsync(CreateShelfRequest req)
+    public async Task<(ShelfDto? Shelf, string? Error, bool IsConflict)> CreateShelfAsync(CreateShelfRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.Name))
         {
-            return (null, "El código o nombre del estante es obligatorio.");
+            return (null, "El código del estante es obligatorio.", false);
         }
 
-        var shelf = await ResolveOrCreateShelfAsync(req.Name);
-        return (new ShelfDto(shelf.Id, shelf.Name), null);
+        var code = CleanShelfCode(req.Name);
+        if (!TryValidateShelfCode(code, out var validationError))
+        {
+            return (null, validationError, false);
+        }
+
+        var normalized = NormalizeSearchText(code);
+        var shelves = await db.Shelves.ToListAsync();
+        var existing = shelves.FirstOrDefault(s =>
+            NormalizeSearchText(CleanShelfCode(s.Name)) == normalized);
+
+        if (existing is not null)
+        {
+            return (null, $"El estante '{CleanShelfCode(existing.Name)}' ya existe en el catálogo.", true);
+        }
+
+        var formattedName = $"Estante {code}";
+        var newShelf = new Shelf
+        {
+            Name = formattedName,
+            DateCreate = DateTime.UtcNow,
+            IdStatus = true
+        };
+
+        db.Shelves.Add(newShelf);
+        await db.SaveChangesAsync();
+        return (new ShelfDto(newShelf.Id, newShelf.Name), null, false);
+    }
+
+    private static string CleanShelfCode(string rawName)
+    {
+        var cleaned = rawName.Trim();
+        if (cleaned.StartsWith("Estante ", StringComparison.OrdinalIgnoreCase))
+        {
+            cleaned = cleaned["Estante ".Length..].Trim();
+        }
+        return cleaned;
+    }
+
+    private static (int Rack, int Column, int Level) ParseShelfCoordinates(string rawName)
+    {
+        var code = CleanShelfCode(rawName);
+        var parts = code.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 3
+            && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var r)
+            && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var c)
+            && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
+        {
+            return (r, c, l);
+        }
+        return (int.MaxValue, int.MaxValue, int.MaxValue);
+    }
+
+    private static bool TryValidateShelfCode(string code, out string? error)
+    {
+        var parts = code.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length != 3
+            || !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var rack)
+            || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var col)
+            || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var level)
+            || rack < 1)
+        {
+            error = "El código de estante debe tener formato numérico Estante.Columna.Repisa (ej. 1.1.1, 8.3.5, 9.1.1).";
+            return false;
+        }
+
+        if (col is < 1 or > 3)
+        {
+            error = $"La columna '{col}' no es válida: cada estante tiene 3 columnas (1 a 3).";
+            return false;
+        }
+
+        if (level is < 1 or > 5)
+        {
+            error = $"La repisa '{level}' no es válida: cada columna tiene 5 repisas (1 a 5).";
+            return false;
+        }
+
+        error = null;
+        return true;
     }
 
     public async Task<IReadOnlyList<TopicDto>> GetTopicsAsync()

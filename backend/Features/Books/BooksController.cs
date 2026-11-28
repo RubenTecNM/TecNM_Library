@@ -110,10 +110,12 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     [HttpPost("shelves")]
     public async Task<ActionResult<ShelfDto>> CreateShelf([FromBody] CreateShelfRequest req)
     {
-        var (shelf, error) = await bookService.CreateShelfAsync(req);
+        var (shelf, error, isConflict) = await bookService.CreateShelfAsync(req);
         if (error is not null)
         {
-            return BadRequest(new { message = error });
+            return isConflict
+                ? Conflict(new { message = error })
+                : BadRequest(new { message = error });
         }
 
         return Ok(shelf);
