@@ -738,11 +738,11 @@ onBeforeUnmount(() => {
                     v-model="form.dateIso"
                     :min="todayIso"
                     :max="todayIso"
+                    disabled
                     readonly
                     tabindex="-1"
-                    class="w-full !h-11 !min-h-0 !px-space-md !py-0 !rounded-lg bg-slate-100 text-slate-600 font-body-md !text-[14px] cursor-not-allowed select-none border border-slate-200 pointer-events-none"
+                    class="w-full !h-11 !min-h-0 !px-space-md !py-0 !rounded-lg bg-slate-100 text-slate-600 font-body-md !text-[14px] cursor-not-allowed select-none border border-slate-200 pointer-events-none disabled:opacity-90"
                     title="La fecha se asigna automáticamente al día actual"
-                    required
                     type="date"
                   />
                 </div>

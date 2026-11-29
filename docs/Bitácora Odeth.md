@@ -599,7 +599,7 @@ En PostgreSQL todas las columnas `TIMESTAMP` (`Visit.entryDate`, `dateCreate`, `
 
 ### Qué se modificó
 - **`frontend/src/modules/attendance/views/AttendanceView.vue`:**
-  - `#fechaInput` quedó bloqueado (`readonly`, `min/max` a hoy y estilo deshabilitado) para impedir seleccionar fechas pasadas o futuras al registrar una visita (los filtros del historial siguen siendo libres).
+  - `#fechaInput` quedó totalmente bloqueado (`disabled`, `readonly`, `min/max` a hoy y estilo deshabilitado) para impedir cualquier interacción o cambio de fecha al registrar una visita (los filtros del historial siguen siendo libres).
 - **`backend/Features/Attendance/AttendanceService.cs`:**
   - En `CreateVisitAsync` se ignora cualquier fecha enviada por el cliente y se asigna siempre la fecha y hora actual del servidor convertida a zona horaria local de Monclova (`America/Monterrey` / `Central Standard Time (Mexico)` mediante `GetCampusLocalNowUnspecified()`), evitando desfase UTC dentro de Docker.
 
