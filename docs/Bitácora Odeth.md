@@ -35,6 +35,7 @@
 | **23** | 2026-11-29 | *pendiente* | BD + Back + Front | **Registro de Asistencia completo**: `Visit.shift` en BD/EF Core, API `/api/attendance/*` y autocompletado real en Vue |
 | **24** | 2026-11-29 | *pendiente* | Backend | Corrección de mapeo `timestamp without time zone` en Npgsql/EF Core para `Visit.entryDate` |
 | **25** | 2026-11-29 | *pendiente* | Back + Front | Bloqueo de fecha al día actual en **Registro de Asistencia** (UI solo lectura + hora local del servidor) |
+| **26** | 2026-11-29 | *pendiente* | BD + Back + Front | **`Visit` independiente de `Borrower`**: columnas propias (`visitor_name`, `visitor_type`, `gender`, `major`) y formulario actualizado en **Registro de Asistencia** |
 
 ---
 
@@ -602,6 +603,30 @@ En PostgreSQL todas las columnas `TIMESTAMP` (`Visit.entryDate`, `dateCreate`, `
   - `#fechaInput` quedó totalmente bloqueado (`disabled`, `readonly`, `min/max` a hoy y estilo deshabilitado) para impedir cualquier interacción o cambio de fecha al registrar una visita (los filtros del historial siguen siendo libres).
 - **`backend/Features/Attendance/AttendanceService.cs`:**
   - En `CreateVisitAsync` se ignora cualquier fecha enviada por el cliente y se asigna siempre la fecha y hora actual del servidor convertida a zona horaria local de Monclova (`America/Monterrey` / `Central Standard Time (Mexico)` mediante `GetCampusLocalNowUnspecified()`), evitando desfase UTC dentro de Docker.
+
+---
+
+## Entrada 26 — `Visit` independiente de `Borrower` con `gender` y `major` propios
+
+**Fecha:** 2026-11-29  
+**Alcance:** Base de Datos (`database.sql`), Backend (`Borrower.cs`, `Visit.cs`, `TecNMDbContext.cs`, `AttendanceDtos.cs`, `AttendanceService.cs`, `AttendanceController.cs`) y Frontend (`attendanceApi.ts`, `AttendanceView.vue`).
+
+### Motivo del cambio
+Quien entra a la biblioteca como visita no necesariamente solicita préstamo de libros ni debe existir en `Borrower`. Al desacoplar `Visit` de `Borrower`, el padrón `Borrower` conserva todas sus restricciones obligatorias intactas y `Visit` almacena directamente `visitor_name`, `visitor_type`, `gender`, `major`, `service_id`, `shift`, `entryDate` y `notes`.
+
+### Qué se modificó
+- **`database.sql`:**
+  - `Borrower` se mantuvo **100 % estricto** (`major`, `gender`, `email` y `studentid`/`employeeid` obligatorios según tipo).
+  - En `Visit` se eliminó `borrower_id` y se definieron `visitor_name VARCHAR(150) NOT NULL`, `visitor_type VARCHAR(20) NOT NULL`, `gender VARCHAR(20) NOT NULL` (`CHECK (gender IN ('Masculino', 'Femenino'))`) y `major VARCHAR(100) NOT NULL`, conservando `service_id` (3FN) y `librarian_id`.
+  - Se actualizaron los `INSERT` semilla de `Visit` y la vista `vw_attendance_summary_by_type` para consultar `Visit` + `Service` conservando `gender` y `major`.
+- **Backend:**
+  - `Borrower.cs`, `Visit.cs` y `TecNMDbContext.cs`: se removió la relación `Borrower` ↔ `Visit` y se mapearon las 4 columnas nuevas de `Visit`.
+  - `AttendanceDtos.cs`, `AttendanceService.cs` y `AttendanceController.cs`: se retiró `/api/attendance/borrowers`; `POST /api/attendance/visits` valida y guarda `visitorName`, `visitorType`, `gender`, `major`, `serviceId`, `shift` y `notes` directo en `Visit`.
+- **Frontend (`attendanceApi.ts`, `AttendanceView.vue`):**
+  - Se eliminó el autocompletado de `Borrower` en **Nombre del Visitante** (ahora es campo libre).
+  - Se agregaron en **Nueva Visita** los controles **Carrera / Área** (`#carreraSelect`) y **Género** (`Masculino` / `Femenino`), además de incluir **Género** en la exportación CSV.
+- **Verificación:** `dotnet build` y `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
 
 
 

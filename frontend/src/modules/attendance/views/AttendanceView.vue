@@ -5,13 +5,12 @@ import {
   createAttendanceVisit,
   deleteAttendanceVisit,
   fetchAttendanceVisits,
-  searchAttendanceBorrowers,
-  type AttendanceBorrowerApiDto,
   type VisitApiDto,
 } from '../api/attendanceApi'
 
 type ServiceType = 'Presencial' | 'Virtual' | 'Reunión' | 'Clase' | 'Mantenimiento' | 'Otra'
 type VisitorRoleType = 'Alumno' | 'Docente' | 'Administrativo' | 'Otro'
+type GenderType = 'Masculino' | 'Femenino'
 type ShiftType = 'Matutino' | 'Vespertino'
 type FilterPreset = 'hoy' | 'semana' | 'mes' | 'custom'
 
@@ -31,11 +30,11 @@ interface VisitorRoleOption {
 
 interface VisitRecord {
   id: number
-  borrowerId: number
   dateIso: string
   timeLabel: string
   shift: ShiftType
   nombre: string
+  genero: GenderType
   tipo: VisitorRoleType
   carrera: string
   servicio: ServiceType
@@ -112,39 +111,22 @@ const SERVICE_ID_BY_NAME: Record<ServiceType, number> = {
   Otra: 6,
 }
 
-const FALLBACK_BORROWERS: AttendanceBorrowerApiDto[] = [
-  {
-    id: 1,
-    name: 'Carlos Alberto Mendoza Rivas',
-    borrowerType: 'Alumno',
-    institutionalId: '21280541',
-    major: 'Ingeniería en Sistemas Computacionales',
-    time: 'Matutino',
-  },
-  {
-    id: 2,
-    name: 'Ana Sofía Garza Villalobos',
-    borrowerType: 'Alumno',
-    institutionalId: '22280312',
-    major: 'Ingeniería en Sistemas Computacionales',
-    time: 'Matutino',
-  },
-  {
-    id: 3,
-    name: 'Luis Fernando Treviño Peña',
-    borrowerType: 'Alumno',
-    institutionalId: '20280199',
-    major: 'Ingeniería Industrial',
-    time: 'Vespertino',
-  },
-  {
-    id: 5,
-    name: 'Ing. Roberto Hernández Dávila',
-    borrowerType: 'Docente',
-    institutionalId: 'DOC-ISC-014',
-    major: 'Docente - Departamento de Sistemas',
-    time: 'Tiempo Completo',
-  },
+const GENDER_OPTIONS: { name: GenderType; icon: string }[] = [
+  { name: 'Masculino', icon: 'male' },
+  { name: 'Femenino', icon: 'female' },
+]
+
+const MAJOR_OPTIONS: string[] = [
+  'Ingeniería en Sistemas Computacionales',
+  'Ingeniería Informática',
+  'Ingeniería Industrial',
+  'Ingeniería en Gestión Empresarial',
+  'Ingeniería Electromecánica',
+  'Ingeniería Electrónica',
+  'Ingeniería Mecánica',
+  'Ingeniería en Energías Renovables',
+  'Docente / Administrativo',
+  'Externo / No aplica',
 ]
 
 function toLocalIsoDate(date: Date): string {
@@ -212,6 +194,10 @@ function normalizeShift(value?: string | null): ShiftType | null {
   return null
 }
 
+function normalizeGender(value?: string | null): GenderType {
+  return value === 'Femenino' ? 'Femenino' : 'Masculino'
+}
+
 function mapApiVisit(dto: VisitApiDto): VisitRecord {
   const parsed = new Date(dto.entryDate)
   const validDate = !Number.isNaN(parsed.getTime())
@@ -220,12 +206,12 @@ function mapApiVisit(dto: VisitApiDto): VisitRecord {
 
   return {
     id: dto.id,
-    borrowerId: dto.borrowerId,
     dateIso,
     timeLabel,
     shift: normalizeShift(dto.shift) ?? 'Matutino',
-    nombre: dto.borrowerName,
-    tipo: normalizeRole(dto.borrowerType),
+    nombre: dto.visitorName,
+    genero: normalizeGender(dto.gender),
+    tipo: normalizeRole(dto.visitorType),
     carrera: dto.major || 'Comunidad TecNM',
     servicio: normalizeService(dto.serviceName),
     nota: dto.notes || undefined,
@@ -245,21 +231,15 @@ const borrowerValidationError = ref('')
 const form = reactive({
   dateIso: todayIso,
   shift: 'Matutino' as ShiftType,
-  borrowerId: null as number | null,
   visitorInput: '',
   visitorRole: 'Alumno' as VisitorRoleType,
+  gender: 'Masculino' as GenderType,
+  major: MAJOR_OPTIONS[0],
   service: 'Presencial' as ServiceType,
   note: '',
 })
 
-// Autocomplete state for #usuarioSearchInput
-const borrowerSuggestions = ref<AttendanceBorrowerApiDto[]>([])
-const showBorrowerDropdown = ref(false)
-const isSearchingBorrowers = ref(false)
-let borrowerSearchTimer: ReturnType<typeof setTimeout> | null = null
-let borrowerSearchController: AbortController | null = null
 let visitsFetchController: AbortController | null = null
-let dropdownCloseTimer: ReturnType<typeof setTimeout> | null = null
 
 // Period filters (default to current week so recent seeded visits are visible immediately)
 const filterFrom = ref(todayIso)
@@ -293,6 +273,17 @@ function showToast(title: string, details: string) {
 
 function selectVisitorRole(roleName: VisitorRoleType) {
   form.visitorRole = roleName
+  if (roleName === 'Docente' || roleName === 'Administrativo') {
+    form.major = 'Docente / Administrativo'
+  } else if (roleName === 'Otro') {
+    form.major = 'Externo / No aplica'
+  } else if (form.major === 'Docente / Administrativo' || form.major === 'Externo / No aplica') {
+    form.major = MAJOR_OPTIONS[0]
+  }
+}
+
+function selectGender(genderName: GenderType) {
+  form.gender = genderName
 }
 
 function selectService(serviceName: ServiceType) {
@@ -326,82 +317,12 @@ async function loadVisitsFromApi() {
   }
 }
 
-async function runBorrowerSearch(term: string) {
-  borrowerSearchController?.abort()
-  const controller = new AbortController()
-  borrowerSearchController = controller
-  isSearchingBorrowers.value = true
-
-  try {
-    const results = await searchAttendanceBorrowers(term, controller.signal)
-    borrowerSuggestions.value = results
-  } catch (error) {
-    if (axios.isCancel(error) || (error as { name?: string })?.name === 'AbortError') {
-      return
-    }
-    const clean = term.trim().toLowerCase()
-    borrowerSuggestions.value = FALLBACK_BORROWERS.filter(
-      (b) =>
-        !clean ||
-        b.name.toLowerCase().includes(clean) ||
-        (b.institutionalId?.toLowerCase().includes(clean) ?? false),
-    )
-  } finally {
-    if (borrowerSearchController === controller) {
-      isSearchingBorrowers.value = false
-    }
-  }
-}
-
-function handleVisitorInput() {
-  form.borrowerId = null
-  borrowerValidationError.value = ''
-  showBorrowerDropdown.value = true
-
-  if (borrowerSearchTimer !== null) {
-    clearTimeout(borrowerSearchTimer)
-  }
-  borrowerSearchTimer = setTimeout(() => {
-    borrowerSearchTimer = null
-    void runBorrowerSearch(form.visitorInput)
-  }, 180)
-}
-
-function handleVisitorFocus() {
-  if (dropdownCloseTimer !== null) {
-    clearTimeout(dropdownCloseTimer)
-    dropdownCloseTimer = null
-  }
-  showBorrowerDropdown.value = true
-  void runBorrowerSearch(form.visitorInput)
-}
-
-function handleVisitorBlur() {
-  dropdownCloseTimer = setTimeout(() => {
-    showBorrowerDropdown.value = false
-    dropdownCloseTimer = null
-  }, 150)
-}
-
-function selectBorrower(borrower: AttendanceBorrowerApiDto) {
-  form.borrowerId = borrower.id
-  form.visitorInput = borrower.name
-  form.visitorRole = normalizeRole(borrower.borrowerType)
-  const borrowerShift = normalizeShift(borrower.time)
-  if (borrowerShift) {
-    form.shift = borrowerShift
-  }
-  borrowerValidationError.value = ''
-  showBorrowerDropdown.value = false
-}
-
 async function handleRegisterVisit() {
   if (isSubmitting.value) return
 
-  if (!form.borrowerId) {
-    borrowerValidationError.value =
-      'Selecciona un visitante de la lista desplegable (por nombre o matrícula/clave) antes de registrar.'
-    showBorrowerDropdown.value = true
+  const cleanVisitorName = form.visitorInput.trim()
+  if (!cleanVisitorName) {
+    borrowerValidationError.value = 'Escribe el nombre del visitante antes de registrar.'
     return
   }
 
@@ -417,7 +338,10 @@ async function handleRegisterVisit() {
 
   try {
     const created = await createAttendanceVisit({
-      borrowerId: form.borrowerId,
+      visitorName: cleanVisitorName,
+      visitorType: form.visitorRole,
+      gender: form.gender,
+      major: form.major,
       serviceId,
       entryDate,
       shift: form.shift,
@@ -454,7 +378,6 @@ async function handleRegisterVisit() {
       `Registrado: ${mapped.nombre} (${mapped.servicio} - Turno ${mapped.shift})`,
     )
 
-    form.borrowerId = null
     form.visitorInput = ''
     form.note = ''
   } catch (error) {
@@ -574,12 +497,13 @@ const rangeEnd = computed(() =>
 const pageNumbers = computed(() => Array.from({ length: totalPages.value }, (_, idx) => idx + 1))
 
 function exportToCSV() {
-  const headers = ['Fecha', 'Hora', 'Turno', 'Nombre', 'Tipo de Visitante', 'Carrera', 'Servicio', 'Nota']
+  const headers = ['Fecha', 'Hora', 'Turno', 'Nombre', 'Género', 'Tipo de Visitante', 'Carrera', 'Servicio', 'Nota']
   const rows = filteredVisits.value.map((visit) => [
     formatDisplayDate(visit.dateIso),
     visit.timeLabel,
     visit.shift,
     visit.nombre,
+    visit.genero,
     visit.tipo,
     visit.carrera,
     visit.servicio,
@@ -610,9 +534,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (toastTimer !== null) clearTimeout(toastTimer)
-  if (borrowerSearchTimer !== null) clearTimeout(borrowerSearchTimer)
-  if (dropdownCloseTimer !== null) clearTimeout(dropdownCloseTimer)
-  borrowerSearchController?.abort()
   visitsFetchController?.abort()
 })
 </script>
@@ -774,23 +695,14 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <!-- Row 2: Nombre del Visitante con Autocompletado -->
+            <!-- Row 2: Nombre del Visitante -->
             <div class="flex flex-col gap-space-xs">
               <label
-                class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center justify-between gap-2"
+                class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5"
                 for="usuarioSearchInput"
               >
-                <span class="flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-primary text-[18px]">person</span>
-                  Nombre del Visitante:
-                </span>
-                <span
-                  v-if="form.borrowerId"
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800"
-                >
-                  <span class="material-symbols-outlined text-[14px]">verified</span>
-                  Visitante verificado (#{{ form.borrowerId }})
-                </span>
+                <span class="material-symbols-outlined text-primary text-[18px]">person</span>
+                Nombre del Visitante:
               </label>
 
               <div class="relative">
@@ -801,67 +713,13 @@ onBeforeUnmount(() => {
                   id="usuarioSearchInput"
                   v-model="form.visitorInput"
                   autocomplete="off"
-                  class="w-full !h-11 !min-h-0 !pl-11 !pr-10 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary shadow-inner border border-transparent"
-                  placeholder="Ej. Juan Carlos Pérez Morales o matrícula / clave"
+                  class="w-full !h-11 !min-h-0 !pl-11 !pr-4 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary shadow-inner border border-transparent"
+                  placeholder="Ej. Juan Carlos Pérez Morales"
+                  maxlength="150"
                   required
                   type="text"
-                  role="combobox"
-                  aria-autocomplete="list"
-                  :aria-expanded="showBorrowerDropdown"
-                  aria-controls="borrowerSuggestionsList"
-                  @input="handleVisitorInput"
-                  @focus="handleVisitorFocus"
-                  @blur="handleVisitorBlur"
+                  @input="borrowerValidationError = ''"
                 />
-                <span
-                  v-if="isSearchingBorrowers"
-                  class="material-symbols-outlined absolute right-3 top-3 text-primary text-[18px] animate-spin pointer-events-none"
-                >
-                  progress_activity
-                </span>
-
-                <!-- Autocomplete Dropdown -->
-                <ul
-                  v-if="showBorrowerDropdown"
-                  id="borrowerSuggestionsList"
-                  role="listbox"
-                  class="absolute left-0 right-0 top-full mt-1.5 z-40 bg-white rounded-xl shadow-lg border border-outline-variant/60 max-h-64 overflow-y-auto divide-y divide-surface-container-low"
-                >
-                  <li
-                    v-if="borrowerSuggestions.length === 0"
-                    class="px-4 py-3 text-xs text-on-surface-variant"
-                  >
-                    {{ isSearchingBorrowers ? 'Buscando visitantes...' : 'Sin coincidencias en el catálogo de usuarios.' }}
-                  </li>
-                  <li v-for="borrower in borrowerSuggestions" :key="borrower.id" role="option">
-                    <button
-                      type="button"
-                      class="w-full text-left px-4 py-2.5 hover:bg-surface-container-low transition-colors flex items-center justify-between gap-3"
-                      @mousedown.prevent="selectBorrower(borrower)"
-                    >
-                      <div class="flex flex-col min-w-0">
-                        <span class="font-label-lg text-sm text-on-surface font-semibold truncate">
-                          {{ borrower.name }}
-                        </span>
-                        <span class="font-body-sm text-xs text-on-surface-variant truncate">
-                          {{ borrower.major }}
-                          <template v-if="borrower.time"> • {{ borrower.time }}</template>
-                        </span>
-                      </div>
-                      <div class="flex items-center gap-2 shrink-0">
-                        <span
-                          v-if="borrower.institutionalId"
-                          class="font-citation-code text-[11px] font-semibold px-2 py-0.5 rounded bg-surface-container text-primary"
-                        >
-                          {{ borrower.institutionalId }}
-                        </span>
-                        <span class="text-[11px] font-semibold text-on-surface-variant">
-                          {{ borrower.borrowerType }}
-                        </span>
-                      </div>
-                    </button>
-                  </li>
-                </ul>
               </div>
 
               <p
@@ -872,6 +730,59 @@ onBeforeUnmount(() => {
                 <span class="material-symbols-outlined text-[15px]">warning</span>
                 <span>{{ borrowerValidationError }}</span>
               </p>
+            </div>
+
+            <!-- Row 2.2: Género y Carrera / Área -->
+            <div class="attendance-date-shift-grid">
+              <div class="attendance-col-fecha flex flex-col gap-space-xs">
+                <label
+                  class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5"
+                  for="carreraSelect"
+                >
+                  <span class="material-symbols-outlined text-primary text-[18px]">school</span>
+                  Carrera / Área:
+                </label>
+                <div class="relative">
+                  <select
+                    id="carreraSelect"
+                    v-model="form.major"
+                    class="w-full !h-11 !min-h-0 !pl-space-md !pr-10 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary appearance-none cursor-pointer border border-transparent"
+                  >
+                    <option v-for="majorOption in MAJOR_OPTIONS" :key="majorOption" :value="majorOption">
+                      {{ majorOption }}
+                    </option>
+                  </select>
+                  <span
+                    class="material-symbols-outlined absolute right-3 top-3 text-on-surface-variant text-[20px] pointer-events-none"
+                  >
+                    expand_more
+                  </span>
+                </div>
+              </div>
+
+              <div class="attendance-col-turno flex flex-col gap-space-xs">
+                <span class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-primary text-[18px]">wc</span>
+                  Género:
+                </span>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-for="genderOption in GENDER_OPTIONS"
+                    :key="genderOption.name"
+                    type="button"
+                    :class="[
+                      'flex-1 !h-11 px-4 rounded-lg font-label-lg text-label-lg font-medium transition-all flex items-center justify-center gap-1.5',
+                      form.gender === genderOption.name
+                        ? 'shadow-md bg-primary text-on-primary'
+                        : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high',
+                    ]"
+                    @click="selectGender(genderOption.name)"
+                  >
+                    <span class="material-symbols-outlined text-[18px]">{{ genderOption.icon }}</span>
+                    <span>{{ genderOption.name }}</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             <!-- Row 2.5: Tipo de Visitante -->

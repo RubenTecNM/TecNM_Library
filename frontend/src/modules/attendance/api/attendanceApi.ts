@@ -2,10 +2,9 @@ import { http } from '../../../shared/api/http'
 
 export interface VisitApiDto {
   id: number
-  borrowerId: number
-  borrowerName: string
-  borrowerType: string
-  institutionalId?: string | null
+  visitorName: string
+  visitorType: string
+  gender: string
   major: string
   serviceId: number
   serviceName: string
@@ -14,18 +13,11 @@ export interface VisitApiDto {
   notes?: string | null
 }
 
-
-export interface AttendanceBorrowerApiDto {
-  id: number
-  name: string
-  borrowerType: string
-  institutionalId?: string | null
-  major: string
-  time?: string | null
-}
-
 export interface CreateVisitPayload {
-  borrowerId: number
+  visitorName: string
+  visitorType: 'Alumno' | 'Docente' | 'Administrativo' | 'Otro'
+  gender: 'Masculino' | 'Femenino'
+  major: string
   serviceId: number
   entryDate: string
   shift: 'Matutino' | 'Vespertino'
@@ -42,17 +34,6 @@ export async function fetchAttendanceVisits(
 
   const response = await http.get<VisitApiDto[]>('/attendance/visits', {
     params: queryParams,
-    signal,
-  })
-  return Array.isArray(response.data) ? response.data : []
-}
-
-export async function searchAttendanceBorrowers(
-  search: string,
-  signal?: AbortSignal,
-): Promise<AttendanceBorrowerApiDto[]> {
-  const response = await http.get<AttendanceBorrowerApiDto[]>('/attendance/borrowers', {
-    params: search.trim() ? { search: search.trim() } : {},
     signal,
   })
   return Array.isArray(response.data) ? response.data : []

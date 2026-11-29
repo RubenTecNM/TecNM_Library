@@ -2,10 +2,9 @@ namespace TecNM.Api.Features.Attendance;
 
 public record VisitDto(
     int Id,
-    int BorrowerId,
-    string BorrowerName,
-    string BorrowerType,
-    string? InstitutionalId,
+    string VisitorName,
+    string VisitorType,
+    string Gender,
     string Major,
     int ServiceId,
     string ServiceName,
@@ -15,18 +14,12 @@ public record VisitDto(
 );
 
 public record CreateVisitRequest(
-    int BorrowerId,
+    string VisitorName,
+    string VisitorType,
+    string Gender,
+    string Major,
     int ServiceId,
     DateTime EntryDate,
     string Shift,
     string? Notes
-);
-
-public record AttendanceBorrowerDto(
-    int Id,
-    string Name,
-    string BorrowerType,
-    string? InstitutionalId,
-    string Major,
-    string? Time
 );

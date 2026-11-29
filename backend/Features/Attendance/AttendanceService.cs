@@ -6,39 +6,40 @@ namespace TecNM.Api.Features.Attendance;
 
 public interface IAttendanceService
 {
-    Task<IReadOnlyList<VisitDto>> GetVisitsAsync(DateOnly? from, DateOnly? to, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<AttendanceBorrowerDto>> SearchBorrowersAsync(string? search, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<VisitDto>> GetVisitsAsync(
+        DateOnly? from = null,
+        DateOnly? to = null,
+        CancellationToken cancellationToken = default);
+
     Task<(VisitDto? Visit, string? ErrorMessage, int StatusCode)> CreateVisitAsync(
         CreateVisitRequest req,
         int? sessionLibrarianId,
         CancellationToken cancellationToken = default);
+
     Task<bool> SoftDeleteVisitAsync(int id, CancellationToken cancellationToken = default);
 }
 
 public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
 {
-    private const int MaxBorrowerSuggestions = 15;
-
     public async Task<IReadOnlyList<VisitDto>> GetVisitsAsync(
-        DateOnly? from,
-        DateOnly? to,
+        DateOnly? from = null,
+        DateOnly? to = null,
         CancellationToken cancellationToken = default)
     {
         var query = db.Visits
             .AsNoTracking()
-            .Include(v => v.Borrower)
             .Include(v => v.Service)
             .AsQueryable();
 
         if (from.HasValue)
         {
-            var startBoundary = DateTime.SpecifyKind(from.Value.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
-            query = query.Where(v => v.EntryDate >= startBoundary);
+            var start = from.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+            query = query.Where(v => v.EntryDate >= start);
         }
 
         if (to.HasValue)
         {
-            var endExclusive = DateTime.SpecifyKind(to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
+            var endExclusive = to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
             query = query.Where(v => v.EntryDate < endExclusive);
         }
 
@@ -50,45 +51,43 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
         return visits.Select(MapToDto).ToList();
     }
 
-    public async Task<IReadOnlyList<AttendanceBorrowerDto>> SearchBorrowersAsync(
-        string? search,
-        CancellationToken cancellationToken = default)
-    {
-        var query = db.Borrowers
-            .AsNoTracking()
-            .Where(b => b.IdStatus);
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var pattern = $"%{EscapeLike(search.Trim())}%";
-            query = query.Where(b =>
-                EF.Functions.ILike(b.Name, pattern, "\\")
-                || (b.InstitutionalId != null && EF.Functions.ILike(b.InstitutionalId, pattern, "\\"))
-                || (b.StudentId != null && EF.Functions.ILike(b.StudentId, pattern, "\\"))
-                || (b.EmployeeId != null && EF.Functions.ILike(b.EmployeeId, pattern, "\\")));
-        }
-
-        return await query
-            .OrderBy(b => b.Name)
-            .Take(MaxBorrowerSuggestions)
-            .Select(b => new AttendanceBorrowerDto(
-                b.Id,
-                b.Name,
-                b.BorrowerType,
-                b.InstitutionalId,
-                b.Major,
-                b.Time))
-            .ToListAsync(cancellationToken);
-    }
-
     public async Task<(VisitDto? Visit, string? ErrorMessage, int StatusCode)> CreateVisitAsync(
         CreateVisitRequest req,
         int? sessionLibrarianId,
         CancellationToken cancellationToken = default)
     {
-        if (req.BorrowerId <= 0)
+        var cleanName = req.VisitorName?.Trim();
+        if (string.IsNullOrWhiteSpace(cleanName))
         {
-            return (null, "Debes seleccionar un visitante válido del catálogo.", StatusCodes.Status400BadRequest);
+            return (null, "Debes escribir el nombre del visitante.", StatusCodes.Status400BadRequest);
+        }
+
+        if (cleanName.Length > 150)
+        {
+            return (null, "El nombre del visitante no puede exceder 150 caracteres.", StatusCodes.Status400BadRequest);
+        }
+
+        var normalizedType = NormalizeVisitorType(req.VisitorType);
+        if (normalizedType is null)
+        {
+            return (null, "El tipo de visitante debe ser Alumno, Docente, Administrativo u Otro.", StatusCodes.Status400BadRequest);
+        }
+
+        var normalizedGender = NormalizeGender(req.Gender);
+        if (normalizedGender is null)
+        {
+            return (null, "El género debe ser 'Masculino' o 'Femenino'.", StatusCodes.Status400BadRequest);
+        }
+
+        var cleanMajor = req.Major?.Trim();
+        if (string.IsNullOrWhiteSpace(cleanMajor))
+        {
+            return (null, "Debes seleccionar una carrera o área.", StatusCodes.Status400BadRequest);
+        }
+
+        if (cleanMajor.Length > 100)
+        {
+            return (null, "La carrera o área no puede exceder 100 caracteres.", StatusCodes.Status400BadRequest);
         }
 
         if (req.ServiceId <= 0)
@@ -100,14 +99,6 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
         if (normalizedShift is null)
         {
             return (null, "El turno debe ser 'Matutino' o 'Vespertino'.", StatusCodes.Status400BadRequest);
-        }
-
-        var borrower = await db.Borrowers
-            .AsNoTracking()
-            .FirstOrDefaultAsync(b => b.Id == req.BorrowerId && b.IdStatus, cancellationToken);
-        if (borrower is null)
-        {
-            return (null, "El visitante seleccionado no existe o está inactivo.", StatusCodes.Status404NotFound);
         }
 
         var service = await db.Services
@@ -131,7 +122,10 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
 
         var visit = new Visit
         {
-            BorrowerId = borrower.Id,
+            VisitorName = cleanName,
+            VisitorType = normalizedType,
+            Gender = normalizedGender,
+            Major = cleanMajor,
             LibrarianId = librarianId.Value,
             ServiceId = service.Id,
             EntryDate = entryDate,
@@ -145,7 +139,6 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
         db.Visits.Add(visit);
         await db.SaveChangesAsync(cancellationToken);
 
-        visit.Borrower = borrower;
         visit.Service = service;
         return (MapToDto(visit), null, StatusCodes.Status201Created);
     }
@@ -177,7 +170,6 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
             }
         }
 
-        // Fallback to an active Bibliotecario (2) or Admin (1) until TecNM_LoginControl session claims are wired.
         var staffId = await db.Borrowers
             .AsNoTracking()
             .Where(b => b.IdStatus && (b.RoleId == 2 || b.RoleId == 1))
@@ -212,23 +204,34 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
         return null;
     }
 
-    private static string EscapeLike(string value)
+    private static string? NormalizeVisitorType(string? visitorType)
     {
-        return value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal);
+        if (string.IsNullOrWhiteSpace(visitorType)) return null;
+        var trimmed = visitorType.Trim();
+        if (trimmed.Equals("Alumno", StringComparison.OrdinalIgnoreCase)) return "Alumno";
+        if (trimmed.Equals("Docente", StringComparison.OrdinalIgnoreCase)) return "Docente";
+        if (trimmed.Equals("Administrativo", StringComparison.OrdinalIgnoreCase)) return "Administrativo";
+        if (trimmed.Equals("Otro", StringComparison.OrdinalIgnoreCase)) return "Otro";
+        return null;
+    }
+
+    private static string? NormalizeGender(string? gender)
+    {
+        if (string.IsNullOrWhiteSpace(gender)) return null;
+        var trimmed = gender.Trim();
+        if (trimmed.Equals("Masculino", StringComparison.OrdinalIgnoreCase)) return "Masculino";
+        if (trimmed.Equals("Femenino", StringComparison.OrdinalIgnoreCase)) return "Femenino";
+        return null;
     }
 
     private static VisitDto MapToDto(Visit visit)
     {
         return new VisitDto(
             visit.Id,
-            visit.BorrowerId,
-            visit.Borrower?.Name ?? "Visitante",
-            visit.Borrower?.BorrowerType ?? "Otro",
-            visit.Borrower?.InstitutionalId,
-            visit.Borrower?.Major ?? "Comunidad TecNM",
+            visit.VisitorName,
+            visit.VisitorType,
+            visit.Gender,
+            visit.Major,
             visit.ServiceId,
             visit.Service?.Name ?? "Presencial",
             visit.EntryDate,

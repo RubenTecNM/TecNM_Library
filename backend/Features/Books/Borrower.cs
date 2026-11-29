@@ -7,13 +7,13 @@ public class Borrower
     public string BorrowerType { get; set; } = "Alumno";
     public string? StudentId { get; set; }
     public string? EmployeeId { get; set; }
-    public string InstitutionalId { get; private set; } = string.Empty;
-    public string Major { get; set; } = string.Empty;
+    public string? InstitutionalId { get; private set; }
+    public string? Major { get; set; }
     public string? Semester { get; set; }
     public string? Time { get; set; }
-    public string Gender { get; set; } = string.Empty;
+    public string? Gender { get; set; }
     public string? PhoneNumber { get; set; }
-    public string Email { get; set; } = string.Empty;
+    public string? Email { get; set; }
     public int RoleId { get; set; } = 3;
 
     public int IdUserCreate { get; set; } = 1;
@@ -26,6 +26,5 @@ public class Borrower
 
     public Role? Role { get; set; }
     public ICollection<Loan> Loans { get; set; } = new List<Loan>();
-    public ICollection<Visit> Visits { get; set; } = new List<Visit>();
 }
 

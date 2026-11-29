@@ -17,15 +17,6 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
         return Ok(visits);
     }
 
-    [HttpGet("borrowers")]
-    public async Task<ActionResult<IReadOnlyList<AttendanceBorrowerDto>>> SearchBorrowers(
-        [FromQuery] string? search = null,
-        CancellationToken cancellationToken = default)
-    {
-        var borrowers = await attendanceService.SearchBorrowersAsync(search, cancellationToken);
-        return Ok(borrowers);
-    }
-
     [HttpPost("visits")]
     public async Task<ActionResult<VisitDto>> CreateVisit(
         [FromBody] CreateVisitRequest req,

@@ -3,7 +3,10 @@ namespace TecNM.Api.Features.Books;
 public class Visit
 {
     public int Id { get; set; }
-    public int BorrowerId { get; set; }
+    public string VisitorName { get; set; } = string.Empty;
+    public string VisitorType { get; set; } = "Alumno";
+    public string Gender { get; set; } = string.Empty;
+    public string Major { get; set; } = string.Empty;
     public int LibrarianId { get; set; }
     public int ServiceId { get; set; }
     public DateTime EntryDate { get; set; } = DateTime.UtcNow;
@@ -18,7 +21,6 @@ public class Visit
     public DateTime? DateDelete { get; set; }
     public bool IdStatus { get; set; } = true;
 
-    public Borrower? Borrower { get; set; }
     public Borrower? Librarian { get; set; }
     public Service? Service { get; set; }
 }

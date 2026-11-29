@@ -143,12 +143,12 @@ CREATE TABLE Borrower (
     studentid VARCHAR(30) NULL UNIQUE,
     employeeid VARCHAR(30) NULL UNIQUE,
     institutional_id VARCHAR(30) GENERATED ALWAYS AS (COALESCE(studentid, employeeid)) STORED UNIQUE,
-    major VARCHAR(100) NOT NULL,
+    major VARCHAR(100) NULL,
     semester VARCHAR(20) NULL,
     time VARCHAR(50) NULL,
-    gender VARCHAR(20) NOT NULL,
+    gender VARCHAR(20) NULL,
     phoneNumber VARCHAR(25) NULL,
-    email VARCHAR(150) NOT NULL UNIQUE,
+    email VARCHAR(150) NULL UNIQUE,
     role_id INT NOT NULL DEFAULT 3,
     -- Campos de Auditoría Obligatorios
     idUserCreate INT NOT NULL DEFAULT 1,
@@ -161,14 +161,14 @@ CREATE TABLE Borrower (
     -- Llaves Foráneas y Restricciones de Integridad (3FN)
     CONSTRAINT fk_borrower_role FOREIGN KEY (role_id) REFERENCES Role(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT chk_borrower_gender
-        CHECK (gender IN ('Masculino', 'Femenino')),
+        CHECK (gender IS NULL OR gender IN ('Masculino', 'Femenino')),
     CONSTRAINT chk_borrower_type
         CHECK (borrower_type IN ('Alumno', 'Docente', 'Administrativo', 'Otro')),
     CONSTRAINT chk_borrower_identifier_by_type
         CHECK (
-            (borrower_type = 'Alumno' AND studentid IS NOT NULL AND employeeid IS NULL)
+            (borrower_type = 'Alumno' AND employeeid IS NULL)
             OR
-            (borrower_type IN ('Docente', 'Administrativo') AND employeeid IS NOT NULL AND studentid IS NULL AND semester IS NULL)
+            (borrower_type IN ('Docente', 'Administrativo') AND studentid IS NULL AND semester IS NULL)
             OR
             (borrower_type = 'Otro' AND studentid IS NULL AND semester IS NULL)
         )
@@ -261,7 +261,10 @@ CREATE TABLE Service (
 -- ----------------------------------------------------------------------------
 CREATE TABLE Visit (
     id SERIAL PRIMARY KEY,
-    borrower_id INT NOT NULL,
+    visitor_name VARCHAR(150) NOT NULL,
+    visitor_type VARCHAR(20) NOT NULL DEFAULT 'Alumno',
+    gender VARCHAR(20) NOT NULL,
+    major VARCHAR(100) NOT NULL,
     librarian_id INT NOT NULL,
     service_id INT NOT NULL,
     entryDate TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -276,14 +279,15 @@ CREATE TABLE Visit (
     dateDelete TIMESTAMP NULL,
     idStatus BIT(1) NOT NULL DEFAULT B'1',
     -- Llaves Foráneas y Restricciones
-    CONSTRAINT fk_visit_borrower FOREIGN KEY (borrower_id) REFERENCES Borrower(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_visit_librarian FOREIGN KEY (librarian_id) REFERENCES Borrower(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_visit_service FOREIGN KEY (service_id) REFERENCES Service(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT chk_visit_shift CHECK (shift IN ('Matutino', 'Vespertino'))
+    CONSTRAINT chk_visit_shift CHECK (shift IN ('Matutino', 'Vespertino')),
+    CONSTRAINT chk_visit_visitor_type CHECK (visitor_type IN ('Alumno', 'Docente', 'Administrativo', 'Otro')),
+    CONSTRAINT chk_visit_gender CHECK (gender IN ('Masculino', 'Femenino'))
 );
 
 CREATE INDEX idx_visit_service_entry ON Visit (service_id, entryDate);
-CREATE INDEX idx_visit_borrower_entry ON Visit (borrower_id, entryDate);
+CREATE INDEX idx_visit_type_entry ON Visit (visitor_type, entryDate);
 
 -- ============================================================================
 -- POBLACIÓN DE DATOS INICIALES Y DE PRUEBA (INSERTS)
@@ -634,11 +638,11 @@ INSERT INTO Service (id, name, description, idUserCreate, dateCreate, idStatus) 
 SELECT setval('Service_id_seq', (SELECT MAX(id) FROM Service));
 
 -- 12. Visitas de prueba (Visit)
-INSERT INTO Visit (id, borrower_id, librarian_id, service_id, entryDate, shift, notes, idUserCreate, dateCreate, idStatus) VALUES
-(1, 1, 6, 1, CURRENT_TIMESTAMP - INTERVAL '2 days', 'Matutino', 'Consulta de bibliografía para proyecto de Sistemas Operativos', 1, CURRENT_TIMESTAMP, B'1'),
-(2, 2, 6, 2, CURRENT_TIMESTAMP - INTERVAL '1 day', 'Matutino', 'Acceso a base de datos digital IEEE', 1, CURRENT_TIMESTAMP, B'1'),
-(3, 3, 7, 3, CURRENT_TIMESTAMP - INTERVAL '4 hours', 'Vespertino', 'Reunión de equipo para proyecto integrador', 1, CURRENT_TIMESTAMP, B'1'),
-(4, 5, 7, 4, CURRENT_TIMESTAMP - INTERVAL '1 hour', 'Matutino', 'Clase de Bases de Datos en sala audiovisual', 1, CURRENT_TIMESTAMP, B'1');
+INSERT INTO Visit (id, visitor_name, visitor_type, gender, major, librarian_id, service_id, entryDate, shift, notes, idUserCreate, dateCreate, idStatus) VALUES
+(1, 'Carlos Alberto Mendoza Rivas', 'Alumno', 'Masculino', 'Ingeniería en Sistemas Computacionales', 6, 1, CURRENT_TIMESTAMP - INTERVAL '2 days', 'Matutino', 'Consulta de bibliografía para proyecto de Sistemas Operativos', 1, CURRENT_TIMESTAMP, B'1'),
+(2, 'Ana Sofía Garza Villalobos', 'Alumno', 'Femenino', 'Ingeniería en Sistemas Computacionales', 6, 2, CURRENT_TIMESTAMP - INTERVAL '1 day', 'Matutino', 'Acceso a base de datos digital IEEE', 1, CURRENT_TIMESTAMP, B'1'),
+(3, 'Luis Fernando Treviño Peña', 'Alumno', 'Masculino', 'Ingeniería Industrial', 7, 3, CURRENT_TIMESTAMP - INTERVAL '4 hours', 'Vespertino', 'Reunión de equipo para proyecto integrador', 1, CURRENT_TIMESTAMP, B'1'),
+(4, 'Ing. Roberto Hernández Dávila', 'Docente', 'Masculino', 'Docente / Administrativo', 7, 4, CURRENT_TIMESTAMP - INTERVAL '1 hour', 'Matutino', 'Clase de Bases de Datos en sala audiovisual', 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('Visit_id_seq', (SELECT MAX(id) FROM Visit));
 
 -- ============================================================================
@@ -759,22 +763,21 @@ CREATE TRIGGER trg_audit_bookstatus
 CREATE OR REPLACE VIEW vw_attendance_summary_by_type AS
 SELECT
     DATE(v.entryDate) AS visit_date,
-    b.borrower_type,
-    b.gender,
+    v.visitor_type AS borrower_type,
+    v.gender,
     v.shift,
-    b.major,
+    v.major,
     s.name AS service_name,
     COUNT(v.id) AS total_visits
 FROM Visit v
-INNER JOIN Borrower b ON b.id = v.borrower_id
 INNER JOIN Service s ON s.id = v.service_id
-WHERE v.idStatus = B'1' AND b.idStatus = B'1'
+WHERE v.idStatus = B'1'
 GROUP BY
     DATE(v.entryDate),
-    b.borrower_type,
-    b.gender,
+    v.visitor_type,
+    v.gender,
     v.shift,
-    b.major,
+    v.major,
     s.name;
 
 -- Vista 2: Detalle de Préstamos Activos y Vencidos con Identificador Institucional Único
