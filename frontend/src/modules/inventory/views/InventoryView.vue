@@ -2084,14 +2084,6 @@ onBeforeUnmount(() => {
                 </span>
               </div>
 
-              <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-slate-700 leading-relaxed">
-                <p class="font-bold !text-slate-900 mb-1 flex items-center gap-1">
-                  <span class="material-symbols-outlined text-sm text-tecnm-gold">sticky_note_2</span>
-                  Nota Interna de Catalogación ITSM:
-                </p>
-                <span>{{ activeBook.recommendation }}</span>
-              </div>
-
               <div class="flex flex-col gap-2 pt-1">
                 <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   Acciones del Ejemplar:
@@ -2418,18 +2410,6 @@ onBeforeUnmount(() => {
                     {{ topicOption }}
                   </option>
                 </select>
-              </div>
-
-              <div>
-                <label class="block font-bold text-slate-700 mb-1" for="editRecommendation">
-                  Nota Interna de Catalogación:
-                </label>
-                <textarea
-                  id="editRecommendation"
-                  v-model="editForm.recommendation"
-                  class="inventory-input w-full !p-2.5 bg-white text-slate-800 !rounded-lg border border-slate-300 font-normal focus:ring-2 focus:ring-primary focus:border-primary !text-xs leading-relaxed"
-                  rows="2"
-                ></textarea>
               </div>
 
               <p

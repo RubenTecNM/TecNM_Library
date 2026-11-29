@@ -23,7 +23,7 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
 
     private static readonly Dictionary<string, string> CareerLabels = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["sistemas"] = "Ing. en Sistemas",
+        ["sistemas"] = "Ing. Informática",
         ["informatica"] = "Ing. Informática",
         ["industrial"] = "Ing. Industrial",
         ["mecatronica"] = "Ing. Mecatrónica",
@@ -59,7 +59,7 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
                 BookTitle: l.BookTitle,
                 DueDate: l.DueDate,
                 DaysOverdue: l.DaysOverdue,
-                BlockReason: l.EnrollmentBlockReason ?? "Bloqueo de inscripción activo por adeudo de ejemplar vencido."
+                BlockReason: l.EnrollmentBlockReason ?? "Bloqueo de inscripción activo por ejemplar vencido pendiente de entrega."
             ))
             .ToList();
 
@@ -141,7 +141,7 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
 
             var careerLabel = CareerLabels.TryGetValue(req.CareerKey ?? "sistemas", out var label)
                 ? label
-                : "Ing. en Sistemas Computacionales";
+                : "Ingeniería Informática";
 
             borrower = new Borrower
             {
@@ -290,7 +290,10 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
                             ?? loan.Borrower?.EmployeeId
                             ?? "21280000";
         var borrowerType = loan.Borrower?.BorrowerType ?? "Alumno";
-        var major = loan.Borrower?.Major ?? "Ing. en Sistemas";
+        var rawMajor = loan.Borrower?.Major ?? "Ing. Informática";
+        var major = rawMajor.Contains("Sistemas", StringComparison.OrdinalIgnoreCase)
+            ? "Ing. Informática"
+            : rawMajor;
         var careerKey = ResolveCareerKey(major);
 
         var isReturned = loan.ReturnDate.HasValue;

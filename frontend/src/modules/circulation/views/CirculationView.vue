@@ -18,7 +18,7 @@ import type {
 } from '../types/circulation'
 
 const CAREER_OPTIONS = [
-  { key: 'sistemas', label: 'Ing. en Sistemas' },
+  { key: 'sistemas', label: 'Ing. Informática' },
   { key: 'industrial', label: 'Ing. Industrial' },
   { key: 'mecatronica', label: 'Ing. Mecatrónica' },
   { key: 'mecanica', label: 'Ing. Mecánica' },
@@ -51,7 +51,7 @@ const initialLoans: LoanRecord[] = [
     studentName: 'Carlos Alberto Mendoza Rivas',
     controlNumber: '21280541',
     careerKey: 'sistemas',
-    careerLabel: 'Ing. en Sistemas',
+    careerLabel: 'Ing. Informática',
     loanDate: addDaysToShortDate(-1),
     dueDate: addDaysToShortDate(2),
     state: 'en_tiempo',
@@ -71,7 +71,7 @@ const initialLoans: LoanRecord[] = [
     studentName: 'Ana Sofía Garza Villalobos',
     controlNumber: '22280312',
     careerKey: 'sistemas',
-    careerLabel: 'Ing. en Sistemas • BLOQUEO DE INSCRIPCIÓN',
+    careerLabel: 'Ing. Informática • BLOQUEO DE INSCRIPCIÓN',
     loanDate: addDaysToShortDate(-5),
     dueDate: addDaysToShortDate(-2),
     state: 'vencido',
@@ -79,7 +79,7 @@ const initialLoans: LoanRecord[] = [
     isOverdue: true,
     isDueToday: false,
     hasEnrollmentBlock: true,
-    enrollmentBlockReason: 'Bloqueo de inscripción activo por adeudo de ejemplar vencido (Folio 5004).',
+    enrollmentBlockReason: 'Bloqueo de inscripción activo por ejemplar vencido no entregado (Folio 5004).',
     daysOverdue: 2,
   },
   {
@@ -139,7 +139,7 @@ const initialLoans: LoanRecord[] = [
     isOverdue: true,
     isDueToday: false,
     hasEnrollmentBlock: true,
-    enrollmentBlockReason: 'Bloqueo de inscripción activo por adeudo de ejemplar vencido (Folio 5010).',
+    enrollmentBlockReason: 'Bloqueo de inscripción activo por ejemplar vencido no entregado (Folio 5010).',
     daysOverdue: 1,
   },
   {
@@ -180,7 +180,7 @@ const initialReturns: TodayReturn[] = [
     bookTitle: 'Física Universitaria Moderna',
     time: '10:15 hrs',
     studentInfo: 'David Esquivel (No. 21050419)',
-    detail: 'Estante: Sala General A • Sin adeudo',
+    detail: 'Entregado en tiempo • Sin bloqueo de inscripción',
     wasBlocked: false,
   },
   {
@@ -312,7 +312,7 @@ const filteredLoans = computed(() => {
   })
 })
 
-const LOANS_PER_PAGE = 3
+const LOANS_PER_PAGE = 10
 
 const totalLoanPages = computed(() =>
   Math.max(1, Math.ceil(filteredLoans.value.length / LOANS_PER_PAGE)),
@@ -471,7 +471,7 @@ async function renewLoan(loan: LoanRecord) {
 
 function sendReminder(loan: LoanRecord) {
   notify(
-    `Alerta de BLOQUEO DE INSCRIPCIÓN enviada a ${loan.studentName} (Control ${loan.controlNumber}) por adeudo del ejemplar Folio ${loan.folio}.`,
+    `Alerta de BLOQUEO DE INSCRIPCIÓN enviada a ${loan.studentName} (Control ${loan.controlNumber}) por no haber entregado el ejemplar Folio ${loan.folio}.`,
     'warning',
   )
 }
@@ -557,7 +557,7 @@ async function submitNewLoan() {
         studentName,
         controlNumber,
         careerKey: newLoanForm.value.careerKey,
-        careerLabel: career?.label ?? 'Ing. en Sistemas',
+        careerLabel: career?.label ?? 'Ing. Informática',
         loanDate: startDateLabel,
         dueDate: dueDateLabel,
         state: 'en_tiempo',
@@ -623,60 +623,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="circulation-view flex flex-col flex-1 min-h-screen bg-background">
-    <!-- Top Sticky Header -->
-    <header class="sticky top-0 z-30 w-full h-16 bg-surface-container-lowest/95 backdrop-blur shadow-[0_1px_8px_rgba(27,57,106,0.05)] border-b border-surface-container-high px-4 sm:px-8 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="flex items-center gap-1.5 text-on-surface-variant font-label-sm text-label-sm truncate">
-          <span class="hover:text-primary transition-colors hidden sm:inline">TecNM Monclova</span>
-          <span class="material-symbols-outlined text-[14px] hidden sm:inline">chevron_right</span>
-          <span class="text-primary font-semibold truncate">Centro de Información y Biblioteca</span>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-3 shrink-0">
-        <div class="hidden md:flex items-center gap-2 bg-surface-container-low px-3 py-1.5 rounded-lg border border-outline-variant/40 w-72">
-          <span class="material-symbols-outlined text-outline text-[18px] shrink-0">search</span>
-          <input
-            ref="headerSearchRef"
-            v-model="globalSearch"
-            type="text"
-            class="circulation-bare-input w-full !min-h-0 !p-0 !border-0 !bg-transparent !shadow-none text-on-surface font-body-sm !text-body-sm placeholder:text-on-surface-variant focus:outline-none"
-            placeholder="Buscar por título, folio o matrícula..."
-            aria-label="Buscar por título, folio o matrícula"
-          />
-          <kbd class="bg-surface-container-lowest text-outline font-citation-code text-[10px] px-1.5 py-0.5 rounded border border-outline-variant/60 shadow-xs shrink-0">
-            ⌘K
-          </kbd>
-        </div>
-
-        <div class="flex items-center gap-1.5">
-          <button
-            type="button"
-            class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors"
-            title="Notificaciones"
-            aria-label="Notificaciones"
-            @click="notify(`Tienes ${metricsBase.overdueLoans} préstamos vencidos y ${metricsBase.webRenewals} solicitudes de renovación pendientes.`, 'warning')"
-          >
-            <span class="material-symbols-outlined text-[20px]">notifications</span>
-          </button>
-          <button
-            type="button"
-            class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors"
-            title="Manual de Procedimientos e Información"
-            aria-label="Manual de Procedimientos e Información"
-            @click="notify('Reglamento de circulación TecNM Monclova: plazo de entrega de 3 días, renovación por +3 días adicionales. Los adeudos vencidos generan bloqueo de inscripción (sin multas monetarias).', 'info')"
-          >
-            <span class="material-symbols-outlined text-[20px]">help_outline</span>
-          </button>
-          <div class="h-5 w-px bg-surface-container-high mx-1 hidden sm:block"></div>
-          <div class="hidden sm:flex items-center gap-1.5 bg-surface-container-low px-3 py-1 rounded-full text-secondary font-label-sm text-label-sm font-semibold">
-            <span class="material-symbols-outlined text-[16px]">school</span>
-            <span>Campus Monclova</span>
-          </div>
-        </div>
-      </div>
-    </header>
-
     <main class="w-full flex-1 px-4 sm:px-8 py-6 bg-background">
       <div class="max-w-[1520px] mx-auto flex flex-col gap-6">
         <!-- Header Title & Action Toolbar -->
@@ -685,7 +631,7 @@ onBeforeUnmount(() => {
             <div class="flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-secondary"></span>
               <span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest font-semibold">
-                Circulación Activa • Semestre Ago-Dic 2024
+                Circulación Activa • TecNM Campus Monclova
               </span>
             </div>
             <h1 class="font-headline-lg !text-[26px] sm:!text-[30px] font-bold text-primary tracking-tight">
@@ -694,26 +640,6 @@ onBeforeUnmount(() => {
             <p class="font-body-md text-body-md !text-on-surface-variant !max-w-none">
               Control integral de préstamos (plazo 3 días), renovaciones (+3 días), devoluciones y alertas de bloqueo de inscripción
             </p>
-          </div>
-
-          <div class="flex items-center gap-3 flex-wrap">
-            <div class="flex items-center gap-2.5 bg-surface-container-lowest px-4 py-2 rounded-xl shadow-sm border border-surface-container-high">
-              <span class="material-symbols-outlined text-secondary text-[20px]">calendar_today</span>
-              <div class="flex flex-col">
-                <span class="text-[11px] text-on-surface-variant font-medium leading-none">Fecha Actual</span>
-                <span class="font-label-md text-label-md font-bold text-primary leading-tight mt-0.5">
-                  Jueves, 08 de Agosto
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              class="flex items-center gap-2 bg-surface-container-lowest hover:bg-surface-container text-primary border border-surface-container-high px-4 py-2.5 rounded-xl transition-all font-label-md text-label-md shadow-sm"
-              @click="printExitPass"
-            >
-              <span class="material-symbols-outlined text-[18px]">print</span>
-              <span>Pase de Salida</span>
-            </button>
           </div>
         </div>
 
@@ -951,7 +877,7 @@ onBeforeUnmount(() => {
                   <span class="text-xs font-bold text-slate-900 truncate">{{ alert.studentName }}</span>
                 </div>
                 <span class="text-[11px] text-slate-600 truncate mt-0.5">
-                  {{ alert.careerLabel }} • Adeuda Folio <strong>{{ alert.folio }}</strong> ({{ alert.bookTitle }})
+                  {{ alert.careerLabel }} • Pendiente de entregar Folio <strong>{{ alert.folio }}</strong> ({{ alert.bookTitle }})
                 </span>
                 <span class="text-[10.5px] text-rose-700 font-semibold mt-0.5">
                   Venció el {{ alert.dueDate }} ({{ alert.daysOverdue }} {{ alert.daysOverdue === 1 ? 'día' : 'días' }} de retraso)
