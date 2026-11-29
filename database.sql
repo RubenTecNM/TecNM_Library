@@ -296,19 +296,18 @@ INSERT INTO BookStatus (id, name, idUserCreate, dateCreate, idStatus) VALUES
 (5, 'En catálogo', 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('BookStatus_id_seq', (SELECT MAX(id) FROM BookStatus));
 
--- 2. Estantes (Shelf) — Formato institucional: <Estante>.<Columna (1-3)>.<Repisa (1-5)> (del 1.1.1 al 8.3.5)
-INSERT INTO Shelf (id, name, idUserCreate, dateCreate, idStatus) VALUES
-(1, 'Estante 1.2.1', 1, CURRENT_TIMESTAMP, B'1'),
-(2, 'Estante 2.1.1', 1, CURRENT_TIMESTAMP, B'1'),
-(3, 'Estante 3.1.1', 1, CURRENT_TIMESTAMP, B'1'),
-(4, 'Estante 4.2.1', 1, CURRENT_TIMESTAMP, B'1'),
-(5, 'Estante 6.2.3', 1, CURRENT_TIMESTAMP, B'1'),
-(6, 'Estante 8.3.5', 1, CURRENT_TIMESTAMP, B'1'),
-(7, 'Estante 1.1.1', 1, CURRENT_TIMESTAMP, B'1'),
-(8, 'Estante 1.1.2', 1, CURRENT_TIMESTAMP, B'1'),
-(9, 'Estante 1.1.3', 1, CURRENT_TIMESTAMP, B'1'),
-(10, 'Estante 1.1.4', 1, CURRENT_TIMESTAMP, B'1'),
-(11, 'Estante 1.1.5', 1, CURRENT_TIMESTAMP, B'1');
+-- 2. Estantes (Shelf) — Todos los 120 estantes consecutivos del 1.1.1 al 8.3.5 (8 estantes × 3 columnas × 5 repisas)
+INSERT INTO Shelf (id, name, idUserCreate, dateCreate, idStatus)
+SELECT
+    ROW_NUMBER() OVER (ORDER BY r, c, l) AS id,
+    'Estante ' || r || '.' || c || '.' || l AS name,
+    1,
+    CURRENT_TIMESTAMP,
+    B'1'
+FROM generate_series(1, 8) AS r
+CROSS JOIN generate_series(1, 3) AS c
+CROSS JOIN generate_series(1, 5) AS l
+ORDER BY r, c, l;
 SELECT setval('Shelf_id_seq', (SELECT MAX(id) FROM Shelf));
 
 -- 3. Temas (Topic) — Únicamente los 11 temas reales presentes en el catálogo del Excel

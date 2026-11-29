@@ -163,46 +163,38 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
             await db.SaveChangesAsync();
         }
 
-        // Buscar o registrar el libro por folio
+        // Buscar el libro en el catálogo oficial de Inventario por folio
         var book = await db.Books
+            .Include(b => b.Status)
             .FirstOrDefaultAsync(b => b.Folio == cleanFolio || b.Folio == "#" + cleanFolio);
 
         if (book is null)
         {
-            if (int.TryParse(cleanFolio, out var numericFolio) && numericFolio < 5000)
-            {
-                return (null, "Los folios de libros nuevos deben ser a partir del 5000 en adelante.", false);
-            }
-
-            book = new Book
-            {
-                Title = string.IsNullOrWhiteSpace(req.BookTitle) ? $"Ejemplar #{cleanFolio}" : req.BookTitle.Trim(),
-                Author = "Acervo TecNM Monclova",
-                Note = "Préstamo de mostrador",
-                Folio = cleanFolio,
-                Dewey = "005.1",
-                Cutter = ".T42",
-                StatusId = 2, // Prestado
-                ShelfId = 1,
-                DateCreate = now,
-                IdStatus = true
-            };
-            db.Books.Add(book);
-            await db.SaveChangesAsync();
+            return (null, $"El folio '{cleanFolio}' no existe en el Inventario. Primero registre el ejemplar en el módulo de Inventario antes de prestarlo.", false);
         }
-        else
+
+        var activeLoanOnBook = await db.Loans
+            .AnyAsync(l => l.BookId == book.Id && l.ReturnDate == null);
+
+        if (activeLoanOnBook || book.StatusId == 2)
         {
-            var activeLoanOnBook = await db.Loans
-                .AnyAsync(l => l.BookId == book.Id && l.ReturnDate == null);
-
-            if (activeLoanOnBook)
-            {
-                return (null, $"El ejemplar con folio {cleanFolio} ya se encuentra en un préstamo activo.", true);
-            }
-
-            book.StatusId = 2; // Prestado
-            book.DateUpdate = now;
+            return (null, $"El ejemplar '{book.Title}' (Folio {cleanFolio}) ya se encuentra en un préstamo activo.", true);
         }
+
+        if (book.StatusId != 1)
+        {
+            var currentStatusName = book.Status?.Name ?? book.StatusId switch
+            {
+                3 => "En reparación",
+                4 => "En proceso de baja",
+                5 => "En catálogo",
+                _ => "No disponible"
+            };
+            return (null, $"El ejemplar '{book.Title}' (Folio {cleanFolio}) tiene estatus '{currentStatusName}' en Inventario y no puede prestarse hasta que su estado sea 'Disponible'.", true);
+        }
+
+        book.StatusId = 2; // Prestado
+        book.DateUpdate = now;
 
         // Plazo oficial: 3 días a partir de la fecha de préstamo
         var loan = new Loan

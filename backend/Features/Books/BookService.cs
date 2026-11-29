@@ -13,12 +13,12 @@ public interface IBookService
     Task<NextFolioDto> GetNextAvailableFolioAsync();
     Task<(BookDto? Book, string? Error, bool IsConflict)> CreateBookAsync(CreateBookRequest req);
     Task<(BookDto? Book, string? Error, bool IsNotFound, bool IsConflict)> UpdateBookAsync(int id, UpdateBookRequest req);
-    Task<bool> UpdateStatusAsync(int id, UpdateBookStatusRequest req);
+    Task<(bool Updated, string? Error, bool IsNotFound, bool IsConflict)> UpdateStatusAsync(int id, UpdateBookStatusRequest req);
     Task<bool> SoftDeleteAsync(int id);
     Task<IReadOnlyList<ShelfDto>> GetShelvesAsync();
     Task<(ShelfDto? Shelf, string? Error, bool IsConflict)> CreateShelfAsync(CreateShelfRequest req);
     Task<IReadOnlyList<TopicDto>> GetTopicsAsync();
-    Task<(TopicDto? Topic, string? Error)> CreateTopicAsync(CreateTopicRequest req);
+    Task<(TopicDto? Topic, string? Error, bool IsConflict)> CreateTopicAsync(CreateTopicRequest req);
     Task<IReadOnlyList<BookStatusDto>> GetStatusesAsync();
 }
 
@@ -243,6 +243,11 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             shelfId = resolvedShelf.Id;
         }
 
+        if (req.StatusId is not (1 or 5))
+        {
+            return (null, "Un ejemplar de nuevo ingreso solo puede registrarse con estatus inicial 'Disponible' o 'En catálogo'.", false);
+        }
+
         var book = new Book
         {
             Title = req.Title.Trim(),
@@ -302,8 +307,25 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         book.Note = req.Note?.Trim();
         book.Dewey = string.IsNullOrWhiteSpace(req.Dewey) ? book.Dewey : req.Dewey.Trim();
         book.Cutter = string.IsNullOrWhiteSpace(req.Cutter) ? book.Cutter : req.Cutter.Trim();
-        if (req.StatusId is >= 1 and <= 5)
+        if (req.StatusId is >= 1 and <= 5 && req.StatusId != book.StatusId)
         {
+            var hasActiveLoan = await db.Loans.AnyAsync(l => l.BookId == id && l.ReturnDate == null);
+            if (book.StatusId == 2 || hasActiveLoan)
+            {
+                return (null, "Este ejemplar se encuentra en un préstamo activo. Para liberarlo o cambiar su estado, primero registre su devolución en el módulo de Circulación y Préstamos.", false, true);
+            }
+            if (book.StatusId == 4)
+            {
+                return (null, "Este ejemplar ya fue dado de baja por dictamen. Su estatus es definitivo y no puede modificarse.", false, true);
+            }
+            if (req.StatusId == 2)
+            {
+                return (null, "No se puede cambiar el estado a 'Prestado' manualmente desde Inventario. Registre el préstamo en el módulo de Circulación y Préstamos.", false, true);
+            }
+            if (req.StatusId == 4)
+            {
+                return (null, "Para dar de baja un ejemplar debe utilizar la acción 'Dar de Baja' e indicar el motivo del dictamen.", false, true);
+            }
             book.StatusId = req.StatusId;
         }
 
@@ -325,12 +347,29 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         return (updated, null, false, false);
     }
 
-    public async Task<bool> UpdateStatusAsync(int id, UpdateBookStatusRequest req)
+    public async Task<(bool Updated, string? Error, bool IsNotFound, bool IsConflict)> UpdateStatusAsync(int id, UpdateBookStatusRequest req)
     {
         var book = await db.Books.FindAsync(id);
         if (book is null)
         {
-            return false;
+            return (false, "Ejemplar no encontrado.", true, false);
+        }
+
+        if (req.StatusId != book.StatusId)
+        {
+            var hasActiveLoan = await db.Loans.AnyAsync(l => l.BookId == id && l.ReturnDate == null);
+            if (book.StatusId == 2 || hasActiveLoan)
+            {
+                return (false, "Este ejemplar se encuentra en un préstamo activo. Para liberarlo o cambiar su estado, primero registre su devolución en el módulo de Circulación y Préstamos.", false, true);
+            }
+            if (book.StatusId == 4)
+            {
+                return (false, "Este ejemplar ya fue dado de baja por dictamen. Su estatus es definitivo y no puede modificarse.", false, true);
+            }
+            if (req.StatusId == 2)
+            {
+                return (false, "No se puede cambiar el estado a 'Prestado' manualmente desde Inventario. Registre el préstamo en el módulo de Circulación y Préstamos.", false, true);
+            }
         }
 
         book.StatusId = req.StatusId;
@@ -341,7 +380,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         book.DateUpdate = DateTime.UtcNow;
 
         await db.SaveChangesAsync();
-        return true;
+        return (true, null, false, false);
     }
 
     public async Task<bool> SoftDeleteAsync(int id)
@@ -472,11 +511,11 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             .ToListAsync();
     }
 
-    public async Task<(TopicDto? Topic, string? Error)> CreateTopicAsync(CreateTopicRequest req)
+    public async Task<(TopicDto? Topic, string? Error, bool IsConflict)> CreateTopicAsync(CreateTopicRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.Name))
         {
-            return (null, "El nombre del tema es obligatorio.");
+            return (null, "El nombre del tema es obligatorio.", false);
         }
 
         var normalized = NormalizeSearchText(req.Name);
@@ -484,7 +523,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         var match = existingTopics.FirstOrDefault(t => NormalizeSearchText(t.Name) == normalized);
         if (match is not null)
         {
-            return (new TopicDto(match.Id, match.Name), null);
+            return (null, $"El tema '{match.Name}' ya existe en el catálogo.", true);
         }
 
         var topic = new Topic
@@ -496,7 +535,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
 
         db.Topics.Add(topic);
         await db.SaveChangesAsync();
-        return (new TopicDto(topic.Id, topic.Name), null);
+        return (new TopicDto(topic.Id, topic.Name), null, false);
     }
 
     public async Task<IReadOnlyList<BookStatusDto>> GetStatusesAsync()

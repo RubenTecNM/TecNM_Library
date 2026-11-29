@@ -503,21 +503,16 @@ const feedbackMessage = ref('')
 const estanteCodigo = ref('')
 const estanteError = ref('')
 const temaNombre = ref('')
+const temaError = ref('')
+const statusError = ref('')
+const editError = ref('')
 const bajaMotivo = ref('')
 
-const DEFAULT_SHELVES = [
-  '1.1.1',
-  '1.1.2',
-  '1.1.3',
-  '1.1.4',
-  '1.1.5',
-  '1.2.1',
-  '2.1.1',
-  '3.1.1',
-  '4.2.1',
-  '6.2.3',
-  '8.3.5',
-]
+const DEFAULT_SHELVES: string[] = Array.from({ length: 8 }, (_, rIdx) =>
+  Array.from({ length: 3 }, (__, cIdx) =>
+    Array.from({ length: 5 }, (___, lIdx) => `${rIdx + 1}.${cIdx + 1}.${lIdx + 1}`),
+  ),
+).flat(2)
 
 function cleanShelfCode(value: string): string {
   return value.trim().replace(/^Estante\s+/i, '').trim()
@@ -657,8 +652,9 @@ const createEmptyNewBookForm = (suggestedFolio?: string) => ({
   title: '',
   author: '',
   shelf: '1.1.1',
-  dewey: 'QA303.2',
-  cutter: '.S74 2025',
+  dewey: '',
+  cutter: '',
+  topic: availableTopics.value[0] || 'Ingeniería de Software',
   note: '',
   status: 'disponible' as BookStatusKey,
 })
@@ -950,16 +946,49 @@ function closeFichaModal() {
 
 function openCambiarEstadoModal() {
   if (!activeBook.value) return
+  statusError.value = ''
+  if (activeBook.value.status === 'prestado') {
+    feedbackMessage.value =
+      'Este ejemplar tiene un préstamo activo. Para liberarlo o cambiar su estado, primero registra su devolución en Circulación y Préstamos.'
+    return
+  }
+  if (activeBook.value.status === 'baja') {
+    feedbackMessage.value =
+      'Este ejemplar ya fue dado de baja por dictamen. Su estatus es definitivo.'
+    return
+  }
   directStatusSelection.value = activeBook.value.status
   showCambiarEstadoModal.value = true
 }
 
 function closeCambiarEstadoModal() {
+  statusError.value = ''
   showCambiarEstadoModal.value = false
 }
 
 async function applyDirectStatusChange() {
   if (isSubmitting.value || !activeBook.value) return
+  statusError.value = ''
+  if (activeBook.value.status === 'prestado') {
+    statusError.value =
+      'Este ejemplar se encuentra en un préstamo activo. Primero registra su devolución en Circulación y Préstamos.'
+    return
+  }
+  if (activeBook.value.status === 'baja') {
+    statusError.value =
+      'Este ejemplar ya fue dado de baja por dictamen. Su estatus es definitivo.'
+    return
+  }
+  if (directStatusSelection.value === 'prestado') {
+    statusError.value =
+      'No se puede pasar a "Prestado" manualmente desde Inventario. Registra el préstamo a un solicitante en Circulación y Préstamos.'
+    return
+  }
+  if (directStatusSelection.value === 'baja') {
+    statusError.value =
+      'Para dar de baja un ejemplar utiliza el botón "Dar de Baja" indicando el motivo del dictamen.'
+    return
+  }
   isSubmitting.value = true
   try {
     const newStatus = directStatusSelection.value
@@ -971,8 +1000,12 @@ async function applyDirectStatusChange() {
         note: activeBook.value.note,
       })
       void fetchMetrics()
-    } catch {
-      // Continúa actualizando estado local si la API no está conectada
+    } catch (error) {
+      if (axios.isAxiosError(error) && (error.response?.status === 409 || error.response?.status === 400)) {
+        const msg = (error.response.data as { message?: string })?.message
+        statusError.value = msg || 'No se pudo cambiar el estado del ejemplar.'
+        return
+      }
     }
 
     const updatedAvailability = availabilityByStatus(newStatus)
@@ -988,6 +1021,11 @@ async function applyDirectStatusChange() {
 
 function openBajaModal() {
   if (!activeBook.value) return
+  if (activeBook.value.status === 'prestado') {
+    feedbackMessage.value =
+      'No se puede dar de baja un ejemplar que está en préstamo activo. Primero registra su devolución en Circulación y Préstamos.'
+    return
+  }
   bajaMotivo.value = ''
   showBajaModal.value = true
 }
@@ -1042,6 +1080,7 @@ async function confirmBajaEjemplar() {
 
 function openEditarFichaModal() {
   if (!activeBook.value) return
+  editError.value = ''
   const currentTopic = activeBook.value.topics[0]?.trim() || availableTopics.value[0] || 'Ingeniería de Software'
   if (currentTopic && !availableTopics.value.includes(currentTopic)) {
     availableTopics.value = [...availableTopics.value, currentTopic].sort((a, b) => a.localeCompare(b, 'es-MX'))
@@ -1099,8 +1138,12 @@ async function saveFichaEdits() {
         topics: parsedTopics,
       })
       void fetchMetrics()
-    } catch {
-      // Continúa actualizando estado local si la API no está conectada
+    } catch (error) {
+      if (axios.isAxiosError(error) && (error.response?.status === 409 || error.response?.status === 400)) {
+        const msg = (error.response.data as { message?: string })?.message
+        editError.value = msg || 'No se pudo actualizar la ficha del ejemplar.'
+        return
+      }
     }
 
     activeBook.value.title = editForm.value.title.trim()
@@ -1180,6 +1223,8 @@ async function saveNewBook(keepOpen = false) {
     const dewey = newBookForm.value.dewey.trim() || 'QA303.2'
     const cutter = newBookForm.value.cutter.trim() || '.S74 2025'
     const shelf = newBookForm.value.shelf.trim() || '1.1.1'
+    const selectedTopic = newBookForm.value.topic.trim() || availableTopics.value[0] || 'Ingeniería de Software'
+    const parsedTopics = selectedTopic ? [selectedTopic] : []
     const note = newBookForm.value.note.trim() || 'Nuevo ingreso • Acervo TecNM Monclova'
     const availability = availabilityByStatus(status)
     const style = DEFAULT_COVER_STYLES[books.value.length % DEFAULT_COVER_STYLES.length]
@@ -1197,6 +1242,7 @@ async function saveNewBook(keepOpen = false) {
         statusId,
         shelfId: 1,
         shelfName: shelf,
+        topics: parsedTopics,
       })
       if (created?.id) {
         createdId = Number(created.id)
@@ -1227,8 +1273,11 @@ async function saveNewBook(keepOpen = false) {
       coverSubtitle: shelf,
       coverAuthor: author.split(/[•,]/)[0]?.trim().slice(0, 14) || 'TecNM',
       coverEdition: '2025',
-      recommendation: 'Ejemplar incorporado recientemente al acervo físico del TecNM Campus Monclova.',
-      topics: [],
+      recommendation:
+        parsedTopics.length > 0
+          ? `Temas asociados: ${parsedTopics.join(', ')}. Ejemplar incorporado recientemente al acervo físico del TecNM Campus Monclova.`
+          : 'Ejemplar incorporado recientemente al acervo físico del TecNM Campus Monclova.',
+      topics: parsedTopics,
       ...style,
     }
 
@@ -1250,7 +1299,7 @@ async function saveNewBook(keepOpen = false) {
 
 function openEstanteModal() {
   estanteError.value = ''
-  estanteCodigo.value = nextConsecutiveShelfCode.value
+  estanteCodigo.value = ''
   showEstanteModal.value = true
 }
 
@@ -1317,17 +1366,29 @@ async function saveNewEstante() {
 
 function openTemasModal() {
   temaNombre.value = ''
+  temaError.value = ''
   showTemasModal.value = true
 }
 
 function closeTemasModal() {
+  temaError.value = ''
   showTemasModal.value = false
 }
 
 async function saveNewTema() {
   if (isSubmitting.value) return
+  temaError.value = ''
   const nombre = temaNombre.value.trim()
   if (!nombre) return
+
+  const normalizedCandidate = normalizeOfflineText(nombre)
+  const existingMatch = availableTopics.value.find(
+    (t) => normalizeOfflineText(t) === normalizedCandidate,
+  )
+  if (existingMatch) {
+    temaError.value = `El tema "${existingMatch}" ya existe en el catálogo (no se distingue entre mayúsculas, minúsculas o acentos).`
+    return
+  }
 
   isSubmitting.value = true
   try {
@@ -1337,15 +1398,19 @@ async function saveNewTema() {
       if (created?.name?.trim()) {
         savedName = created.name.trim()
       }
-    } catch {
-      // Continúa en modo local si el backend no está disponible
+    } catch (error) {
+      if (axios.isAxiosError(error) && (error.response?.status === 409 || error.response?.status === 400)) {
+        const msg = (error.response.data as { message?: string })?.message
+        temaError.value = msg || `El tema "${nombre}" ya existe en el catálogo.`
+        return
+      }
     }
-    if (!availableTopics.value.some((t) => t.toLowerCase() === savedName.toLowerCase())) {
+    if (!availableTopics.value.some((t) => normalizeOfflineText(t) === normalizeOfflineText(savedName))) {
       availableTopics.value = [...availableTopics.value, savedName].sort((a, b) => a.localeCompare(b, 'es-MX'))
     }
     void fetchTopics()
     showTemasModal.value = false
-    feedbackMessage.value = `Tema "${savedName}" registrado y disponible en el selector de Editar Ficha.`
+    feedbackMessage.value = `Tema "${savedName}" registrado y disponible en los selectores de Editar Ficha y Nuevo Ejemplar.`
   } finally {
     isSubmitting.value = false
   }
@@ -2031,10 +2096,36 @@ onBeforeUnmount(() => {
                 <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   Acciones del Ejemplar:
                 </span>
+                <div
+                  v-if="activeBook.status === 'prestado'"
+                  class="px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[#1D4ED8] text-[11.5px] font-semibold flex items-start gap-2"
+                >
+                  <span class="material-symbols-outlined text-base text-[#1D4ED8] shrink-0 mt-0.5">lock_clock</span>
+                  <span>
+                    Ejemplar con <strong>préstamo activo</strong>. Su estado y baja están protegidos hasta que se registre su devolución en el módulo de <strong>Circulación y Préstamos</strong> (sí puedes editar sus datos bibliográficos).
+                  </span>
+                </div>
+                <div
+                  v-else-if="activeBook.status === 'baja'"
+                  class="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[#DC2626] text-[11.5px] font-semibold flex items-start gap-2"
+                >
+                  <span class="material-symbols-outlined text-base text-[#DC2626] shrink-0 mt-0.5">block</span>
+                  <span>
+                    Ejemplar <strong>dado de baja por dictamen</strong>. Su estatus es definitivo y no puede volver a cambiar de estado ni prestarse (solo puedes consultar o corregir sus datos bibliográficos).
+                  </span>
+                </div>
                 <div class="inv-grid-3">
                   <button
                     type="button"
-                    class="h-11 px-4 bg-primary hover:bg-[#184580] text-white font-label-sm text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-md hover:shadow-lg active:scale-[0.99] cursor-pointer"
+                    class="h-11 px-4 bg-primary hover:bg-[#184580] text-white font-label-sm text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-md hover:shadow-lg active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    :disabled="isSubmitting || activeBook.status === 'prestado' || activeBook.status === 'baja'"
+                    :title="
+                      activeBook.status === 'prestado'
+                        ? 'Para cambiar el estado, primero devuelve el ejemplar en Circulación y Préstamos'
+                        : activeBook.status === 'baja'
+                          ? 'Un ejemplar dado de baja tiene estatus definitivo'
+                          : 'Cambiar Estado'
+                    "
                     @click="openCambiarEstadoModal"
                   >
                     <span class="material-symbols-outlined text-lg text-tecnm-gold-light">published_with_changes</span>
@@ -2050,8 +2141,9 @@ onBeforeUnmount(() => {
                   </button>
                   <button
                     type="button"
-                    class="h-11 px-4 bg-rose-50 hover:bg-[#FEE2E2] text-[#DC2626] border border-[#DC2626]/30 hover:border-[#DC2626]/50 font-label-sm text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm active:scale-[0.99] cursor-pointer disabled:opacity-50"
-                    :disabled="isSubmitting || activeBook.status === 'baja'"
+                    class="h-11 px-4 bg-rose-50 hover:bg-[#FEE2E2] text-[#DC2626] border border-[#DC2626]/30 hover:border-[#DC2626]/50 font-label-sm text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-sm active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    :disabled="isSubmitting || activeBook.status === 'baja' || activeBook.status === 'prestado'"
+                    :title="activeBook.status === 'prestado' ? 'No se puede dar de baja un ejemplar en préstamo activo' : 'Dar de Baja'"
                     @click="openBajaModal"
                   >
                     <span class="material-symbols-outlined text-lg text-[#DC2626]">delete_forever</span>
@@ -2221,12 +2313,22 @@ onBeforeUnmount(() => {
                   <select
                     id="editStatus"
                     v-model="editForm.status"
-                    class="inventory-select w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-semibold focus:ring-2 focus:ring-primary focus:border-primary !text-xs cursor-pointer"
+                    :disabled="activeBook?.status === 'prestado' || activeBook?.status === 'baja'"
+                    :class="[
+                      'inventory-select w-full !h-10 !min-h-0 !px-3 !py-0 !rounded-lg border font-semibold !text-xs',
+                      activeBook?.status === 'prestado' || activeBook?.status === 'baja'
+                        ? 'bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed'
+                        : 'bg-white text-slate-800 border-slate-300 focus:ring-2 focus:ring-primary focus:border-primary cursor-pointer',
+                    ]"
                   >
                     <option value="disponible">Disponible</option>
-                    <option value="prestado">Prestado</option>
+                    <option v-if="activeBook?.status === 'prestado'" value="prestado">
+                      Prestado (Controlado por Circulación y Préstamos)
+                    </option>
                     <option value="reparacion">En reparación</option>
-                    <option value="baja">En proceso de baja</option>
+                    <option v-if="activeBook?.status === 'baja'" value="baja">
+                      En proceso de baja (Dictamen definitivo)
+                    </option>
                     <option value="catalogo">En catálogo</option>
                   </select>
                 </div>
@@ -2330,6 +2432,15 @@ onBeforeUnmount(() => {
                 ></textarea>
               </div>
 
+              <p
+                v-if="editError"
+                class="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
+                role="alert"
+              >
+                <span class="material-symbols-outlined text-sm text-rose-600">error</span>
+                <span>{{ editError }}</span>
+              </p>
+
               <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
@@ -2405,22 +2516,29 @@ onBeforeUnmount(() => {
                     id="ceSelectStatus"
                     v-model="directStatusSelection"
                     class="inventory-select w-full !h-11 !min-h-0 !pl-4 !pr-10 !py-0 bg-white text-slate-800 !text-xs font-semibold !rounded-xl border-2 border-primary/20 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary cursor-pointer appearance-none shadow-sm"
+                    @change="statusError = ''"
                   >
                     <option value="disponible">🟢 Disponible (Para consulta y préstamo)</option>
-                    <option value="prestado">🔵 Prestado (En circulación activa)</option>
                     <option value="reparacion">🟡 En reparación (Taller de encuadernación)</option>
-                    <option value="baja">🔴 En proceso de baja (Descarte definitivo)</option>
                     <option value="catalogo">🟣 En catálogo (Revisión técnica)</option>
                   </select>
                   <div class="absolute inset-y-0 right-3 flex items-center pointer-events-none text-primary">
                     <span class="material-symbols-outlined text-lg">arrow_drop_down</span>
                   </div>
                 </div>
+                <p
+                  v-if="statusError"
+                  class="mt-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
+                  role="alert"
+                >
+                  <span class="material-symbols-outlined text-sm text-rose-600">error</span>
+                  <span>{{ statusError }}</span>
+                </p>
               </div>
 
               <p class="!text-slate-500 text-[11px] leading-relaxed bg-blue-50/70 p-3 rounded-xl border border-blue-100 flex items-start gap-2">
                 <span class="material-symbols-outlined text-base text-primary shrink-0">info</span>
-                <span>El cambio surtirá efecto de inmediato en las métricas del sistema y en la tarjeta física del acervo.</span>
+                <span>Los préstamos se gestionan en Circulación y Préstamos, y las bajas definitivas mediante el botón "Dar de Baja".</span>
               </p>
 
               <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
@@ -2597,37 +2715,46 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <div>
-                <label class="block font-bold text-slate-700 mb-1" for="newNote">
-                  Nota (Volumen, Edición y Detalles):
-                </label>
-                <input
-                  id="newNote"
-                  v-model="newBookForm.note"
-                  class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                  placeholder="Ej. 9na Edición • Volumen 1 (Cálculo Multivariable) • McGraw-Hill"
-                  type="text"
-                />
+              <div class="inv-grid-2">
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1" for="newTopic">
+                    Tema / Especialidad de la Obra: <span class="text-rose-600">*</span>
+                  </label>
+                  <select
+                    id="newTopic"
+                    v-model="newBookForm.topic"
+                    class="inventory-select w-full !h-10 !min-h-0 !pl-3.5 !pr-10 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-semibold focus:ring-2 focus:ring-primary focus:border-primary !text-xs cursor-pointer"
+                    required
+                  >
+                    <option v-for="topicOption in availableTopics" :key="topicOption" :value="topicOption">
+                      {{ topicOption }}
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1" for="newNote">
+                    Nota (Volumen, Edición y Detalles):
+                  </label>
+                  <input
+                    id="newNote"
+                    v-model="newBookForm.note"
+                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
+                    placeholder="Ej. 9na Edición • Volumen 1 • McGraw-Hill"
+                    type="text"
+                  />
+                </div>
               </div>
 
               <div>
                 <span class="block font-bold text-slate-700 mb-1.5">Estatus Inicial del Ejemplar:</span>
-                <div class="inv-grid-4">
-                  <label class="flex items-center gap-2 p-2 rounded-lg border border-emerald-200 bg-emerald-50/60 cursor-pointer hover:bg-emerald-100/50 transition-colors">
+                <div class="inv-grid-2">
+                  <label class="flex items-center gap-2 p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/60 cursor-pointer hover:bg-emerald-100/50 transition-colors">
                     <input v-model="newBookForm.status" class="text-primary focus:ring-primary" name="nuevo_status" type="radio" value="disponible" />
                     <span class="font-bold text-[#15803D] text-[11px]">Disponible</span>
                   </label>
-                  <label class="flex items-center gap-2 p-2 rounded-lg border border-purple-200 bg-purple-50/60 cursor-pointer hover:bg-purple-100/50 transition-colors">
+                  <label class="flex items-center gap-2 p-2.5 rounded-lg border border-purple-200 bg-purple-50/60 cursor-pointer hover:bg-purple-100/50 transition-colors">
                     <input v-model="newBookForm.status" class="text-primary focus:ring-primary" name="nuevo_status" type="radio" value="catalogo" />
                     <span class="font-bold text-[#7C3AED] text-[11px]">En catalogación</span>
-                  </label>
-                  <label class="flex items-center gap-2 p-2 rounded-lg border border-amber-200 bg-amber-50/60 cursor-pointer hover:bg-amber-100/50 transition-colors">
-                    <input v-model="newBookForm.status" class="text-primary focus:ring-primary" name="nuevo_status" type="radio" value="reparacion" />
-                    <span class="font-bold text-[#D97706] text-[11px]">En reparación</span>
-                  </label>
-                  <label class="flex items-center gap-2 p-2 rounded-lg border border-blue-200 bg-blue-50/60 cursor-pointer hover:bg-blue-100/50 transition-colors">
-                    <input v-model="newBookForm.status" class="text-primary focus:ring-primary" name="nuevo_status" type="radio" value="prestado" />
-                    <span class="font-bold text-[#1D4ED8] text-[11px]">Prestado</span>
                   </label>
                 </div>
               </div>
@@ -2785,7 +2912,16 @@ onBeforeUnmount(() => {
                   placeholder="Ej. Inteligencia Artificial, Siderurgia"
                   required
                   type="text"
+                  @input="temaError = ''"
                 />
+                <p
+                  v-if="temaError"
+                  class="mt-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
+                  role="alert"
+                >
+                  <span class="material-symbols-outlined text-sm text-rose-600">error</span>
+                  <span>{{ temaError }}</span>
+                </p>
               </div>
 
               <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5 mt-2">

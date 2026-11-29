@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { searchBooks } from '../../inventory/api/inventoryApi'
+import type { BookApiDto } from '../../inventory/types/inventory'
 import {
   createCirculationLoan,
   getCirculationSummary,
@@ -206,6 +209,8 @@ const showReturnModal = ref(false)
 const selectedReturnLoanId = ref<number | null>(null)
 const isProcessing = ref(false)
 const headerSearchRef = ref<HTMLInputElement | null>(null)
+const inventoryCatalog = ref<BookApiDto[]>([])
+const newLoanError = ref('')
 
 const newLoanForm = ref({
   folio: '',
@@ -214,6 +219,28 @@ const newLoanForm = ref({
   controlNumber: '',
   careerKey: 'sistemas',
 })
+
+const matchedCatalogBook = computed<BookApiDto | undefined>(() => {
+  const clean = newLoanForm.value.folio.trim().replace(/^#+/, '').trim().toLowerCase()
+  if (!clean) return undefined
+  return inventoryCatalog.value.find(
+    (b) => b.folio.trim().replace(/^#+/, '').trim().toLowerCase() === clean,
+  )
+})
+
+watch(matchedCatalogBook, (book) => {
+  if (book) {
+    newLoanForm.value.bookTitle = book.title
+  }
+})
+
+async function fetchInventoryCatalogForLoan() {
+  try {
+    inventoryCatalog.value = await searchBooks({ status: 'all' })
+  } catch {
+    // Mantiene catálogo vacío si el backend no está conectado
+  }
+}
 
 const metricsBase = ref({
   activeLoans: 142,
@@ -450,28 +477,37 @@ function sendReminder(loan: LoanRecord) {
 }
 
 function openNewLoanModal() {
+  newLoanError.value = ''
   newLoanForm.value = {
-    folio: '5000',
+    folio: '',
     bookTitle: '',
     studentName: '',
     controlNumber: '',
     careerKey: 'sistemas',
   }
   showNewLoanModal.value = true
+  void fetchInventoryCatalogForLoan()
 }
 
 async function submitNewLoan() {
   if (isProcessing.value) return
+  newLoanError.value = ''
   const folioClean = newLoanForm.value.folio.trim().replace(/^#+/, '')
-  const bookTitle = newLoanForm.value.bookTitle.trim()
+  const bookTitle = (matchedCatalogBook.value?.title ?? newLoanForm.value.bookTitle).trim()
   const studentName = newLoanForm.value.studentName.trim()
   const controlNumber = newLoanForm.value.controlNumber.trim()
   if (!folioClean || !bookTitle || !studentName || !controlNumber) return
 
-  const numericFolio = Number.parseInt(folioClean, 10)
-  if (!Number.isNaN(numericFolio) && numericFolio < 5000) {
-    notify('El folio del libro debe ser a partir del número 5000 en adelante.', 'warning')
-    return
+  if (inventoryCatalog.value.length > 0) {
+    const foundBook = matchedCatalogBook.value
+    if (!foundBook) {
+      newLoanError.value = `El folio "${folioClean}" no existe en el Inventario. Primero regístralo en el módulo de Inventario.`
+      return
+    }
+    if (foundBook.statusId !== 1) {
+      newLoanError.value = `El ejemplar "${foundBook.title}" (Folio ${folioClean}) tiene estado "${foundBook.statusName}" en Inventario. Solo se pueden prestar libros con estado "Disponible".`
+      return
+    }
   }
 
   // Verificar si el estudiante tiene un bloqueo de inscripción activo antes de prestarle otro libro
@@ -479,10 +515,8 @@ async function submitNewLoan() {
     (b) => b.controlNumber.toLowerCase() === controlNumber.toLowerCase(),
   )
   if (existingBlocked) {
-    notify(
-      `ALERTA DE BLOQUEO DE INSCRIPCIÓN: El estudiante ${existingBlocked.studentName} (${controlNumber}) tiene bloqueo activo por el libro "${existingBlocked.bookTitle}" (Folio ${existingBlocked.folio}). Debe devolverlo primero.`,
-      'warning',
-    )
+    newLoanError.value = `BLOQUEO DE INSCRIPCIÓN ACTIVO: ${existingBlocked.studentName} (${controlNumber}) tiene vencido el libro "${existingBlocked.bookTitle}" (Folio ${existingBlocked.folio}). Debe devolverlo primero.`
+    notify(newLoanError.value, 'warning')
     return
   }
 
@@ -499,39 +533,48 @@ async function submitNewLoan() {
         controlNumber,
         careerKey: newLoanForm.value.careerKey,
       })
-    } catch {
-      // Registro local con plazo oficial de 3 días
+    } catch (error) {
+      if (axios.isAxiosError(error) && (error.response?.status === 409 || error.response?.status === 400)) {
+        const msg = (error.response.data as { message?: string })?.message
+        newLoanError.value = msg || 'No se pudo registrar el préstamo.'
+        return
+      }
     }
 
-    const newId = createdLoan?.id ?? Math.max(0, ...loans.value.map((item) => item.id)) + 1
-    const startDateLabel = createdLoan?.loanDate ?? formatShortDate(new Date())
-    const dueDateLabel = createdLoan?.dueDate ?? addDaysToShortDate(3)
+    await Promise.all([fetchCirculationFromBackend(), fetchInventoryCatalogForLoan()])
 
-    loans.value.unshift({
-      id: newId,
-      folio: folioClean,
-      bookTitle,
-      bookFullTitle: bookTitle,
-      bookSubtitle: 'Préstamo de mostrador (Plazo 3 días) • TecNM Monclova',
-      studentName,
-      controlNumber,
-      careerKey: newLoanForm.value.careerKey,
-      careerLabel: career?.label ?? 'Ing. en Sistemas',
-      loanDate: startDateLabel,
-      dueDate: dueDateLabel,
-      state: 'en_tiempo',
-      statusText: 'En tiempo (Plazo 3 días)',
-      isOverdue: false,
-      isDueToday: false,
-      hasEnrollmentBlock: false,
-      enrollmentBlockReason: null,
-      daysOverdue: 0,
-    })
-    metricsBase.value.activeLoans += 1
+    if (!createdLoan) {
+      const newId = Math.max(0, ...loans.value.map((item) => item.id)) + 1
+      const startDateLabel = formatShortDate(new Date())
+      const dueDateLabel = addDaysToShortDate(3)
+
+      loans.value.unshift({
+        id: newId,
+        folio: folioClean,
+        bookTitle,
+        bookFullTitle: bookTitle,
+        bookSubtitle: 'Préstamo de mostrador (Plazo 3 días) • TecNM Monclova',
+        studentName,
+        controlNumber,
+        careerKey: newLoanForm.value.careerKey,
+        careerLabel: career?.label ?? 'Ing. en Sistemas',
+        loanDate: startDateLabel,
+        dueDate: dueDateLabel,
+        state: 'en_tiempo',
+        statusText: 'En tiempo (Plazo 3 días)',
+        isOverdue: false,
+        isDueToday: false,
+        hasEnrollmentBlock: false,
+        enrollmentBlockReason: null,
+        daysOverdue: 0,
+      })
+      metricsBase.value.activeLoans += 1
+    }
+
     activeTab.value = 'activos'
     showNewLoanModal.value = false
     notify(
-      `Préstamo de Folio ${folioClean} registrado por 3 días (entrega límite: ${dueDateLabel}) para ${studentName}.`,
+      `Préstamo de Folio ${folioClean} ("${bookTitle}") registrado por 3 días para ${studentName}. Su estatus en Inventario cambió automáticamente a "Prestado".`,
       'success',
     )
   } finally {
@@ -569,7 +612,7 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  void fetchCirculationFromBackend()
+  void Promise.all([fetchCirculationFromBackend(), fetchInventoryCatalogForLoan()])
   window.addEventListener('keydown', handleKeydown)
 })
 
@@ -1421,14 +1464,15 @@ onBeforeUnmount(() => {
         <form class="p-6 flex flex-col gap-4 text-xs" @submit.prevent="submitNewLoan">
           <div class="circulation-form-grid">
             <div>
-              <label class="block font-bold text-slate-700 mb-1" for="loanFolio">Folio del Ejemplar (5000+) *</label>
+              <label class="block font-bold text-slate-700 mb-1" for="loanFolio">Folio del Ejemplar *</label>
               <input
                 id="loanFolio"
                 v-model="newLoanForm.folio"
                 type="text"
                 required
-                placeholder="Ej. 5000"
+                placeholder="Ej. 5000 o 69"
                 class="circulation-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-semibold !text-xs"
+                @input="newLoanError = ''"
               />
             </div>
             <div>
@@ -1438,10 +1482,28 @@ onBeforeUnmount(() => {
                 v-model="newLoanForm.controlNumber"
                 type="text"
                 required
-                placeholder="Ej. 21280541"
+                placeholder="Ej. I24050400"
                 class="circulation-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-semibold !text-xs"
+                @input="newLoanError = ''"
               />
             </div>
+          </div>
+
+          <div
+            v-if="matchedCatalogBook"
+            :class="[
+              'px-3.5 py-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-between gap-2',
+              matchedCatalogBook.statusId === 1
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800',
+            ]"
+          >
+            <span class="truncate">
+              <strong>Inventario:</strong> {{ matchedCatalogBook.title }} (Estante {{ matchedCatalogBook.shelfName.replace(/^Estante\s+/i, '') }})
+            </span>
+            <span class="px-2 py-0.5 rounded-full bg-white border text-[10.5px] font-bold shrink-0">
+              {{ matchedCatalogBook.statusName }}
+            </span>
           </div>
 
           <div>
@@ -1451,10 +1513,25 @@ onBeforeUnmount(() => {
               v-model="newLoanForm.bookTitle"
               type="text"
               required
-              placeholder="Ej. Sistemas Operativos Modernos"
-              class="circulation-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 !text-xs"
+              :readonly="Boolean(matchedCatalogBook)"
+              placeholder="Se autocompleta al ingresar un folio del Inventario"
+              :class="[
+                'circulation-input w-full !h-10 !min-h-0 !px-3 !py-0 !rounded-lg border !text-xs',
+                matchedCatalogBook
+                  ? 'bg-slate-100 text-slate-700 border-slate-200 font-semibold'
+                  : 'bg-white text-slate-800 border-slate-300',
+              ]"
             />
           </div>
+
+          <p
+            v-if="newLoanError"
+            class="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
+            role="alert"
+          >
+            <span class="material-symbols-outlined text-sm text-rose-600">error</span>
+            <span>{{ newLoanError }}</span>
+          </p>
 
           <div>
             <label class="block font-bold text-slate-700 mb-1" for="loanStudentName">Nombre del Estudiante *</label>
