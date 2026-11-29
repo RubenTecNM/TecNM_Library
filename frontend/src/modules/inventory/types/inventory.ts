@@ -63,6 +63,7 @@ export interface CreateBookPayload {
   statusId: number
   shelfId: number
   shelfName?: string
+  topics?: string[]
 }
 
 export interface UpdateBookPayload {
@@ -74,6 +75,7 @@ export interface UpdateBookPayload {
   cutter: string
   statusId: number
   shelfName?: string
+  topics?: string[]
 }
 
 export interface UpdateBookStatusPayload {
@@ -112,6 +114,7 @@ export interface BookItem {
 
 export interface MetricsSummary {
   totalBooks: number
+  availableCount: number
   borrowedCount: number
   repairCount: number
   discardCount: number

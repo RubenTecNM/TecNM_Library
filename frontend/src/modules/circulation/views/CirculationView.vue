@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { searchBooks } from '../../inventory/api/inventoryApi'
+import type { BookApiDto } from '../../inventory/types/inventory'
 import {
   createCirculationLoan,
   getCirculationSummary,
@@ -15,7 +18,7 @@ import type {
 } from '../types/circulation'
 
 const CAREER_OPTIONS = [
-  { key: 'sistemas', label: 'Ing. en Sistemas' },
+  { key: 'sistemas', label: 'Ing. Informática' },
   { key: 'industrial', label: 'Ing. Industrial' },
   { key: 'mecatronica', label: 'Ing. Mecatrónica' },
   { key: 'mecanica', label: 'Ing. Mecánica' },
@@ -48,7 +51,7 @@ const initialLoans: LoanRecord[] = [
     studentName: 'Carlos Alberto Mendoza Rivas',
     controlNumber: '21280541',
     careerKey: 'sistemas',
-    careerLabel: 'Ing. en Sistemas',
+    careerLabel: 'Ing. Informática',
     loanDate: addDaysToShortDate(-1),
     dueDate: addDaysToShortDate(2),
     state: 'en_tiempo',
@@ -68,7 +71,7 @@ const initialLoans: LoanRecord[] = [
     studentName: 'Ana Sofía Garza Villalobos',
     controlNumber: '22280312',
     careerKey: 'sistemas',
-    careerLabel: 'Ing. en Sistemas • BLOQUEO DE INSCRIPCIÓN',
+    careerLabel: 'Ing. Informática • BLOQUEO DE INSCRIPCIÓN',
     loanDate: addDaysToShortDate(-5),
     dueDate: addDaysToShortDate(-2),
     state: 'vencido',
@@ -76,7 +79,7 @@ const initialLoans: LoanRecord[] = [
     isOverdue: true,
     isDueToday: false,
     hasEnrollmentBlock: true,
-    enrollmentBlockReason: 'Bloqueo de inscripción activo por adeudo de ejemplar vencido (Folio 5004).',
+    enrollmentBlockReason: 'Bloqueo de inscripción activo por ejemplar vencido no entregado (Folio 5004).',
     daysOverdue: 2,
   },
   {
@@ -136,7 +139,7 @@ const initialLoans: LoanRecord[] = [
     isOverdue: true,
     isDueToday: false,
     hasEnrollmentBlock: true,
-    enrollmentBlockReason: 'Bloqueo de inscripción activo por adeudo de ejemplar vencido (Folio 5010).',
+    enrollmentBlockReason: 'Bloqueo de inscripción activo por ejemplar vencido no entregado (Folio 5010).',
     daysOverdue: 1,
   },
   {
@@ -177,7 +180,7 @@ const initialReturns: TodayReturn[] = [
     bookTitle: 'Física Universitaria Moderna',
     time: '10:15 hrs',
     studentInfo: 'David Esquivel (No. 21050419)',
-    detail: 'Estante: Sala General A • Sin adeudo',
+    detail: 'Entregado en tiempo • Sin bloqueo de inscripción',
     wasBlocked: false,
   },
   {
@@ -206,6 +209,8 @@ const showReturnModal = ref(false)
 const selectedReturnLoanId = ref<number | null>(null)
 const isProcessing = ref(false)
 const headerSearchRef = ref<HTMLInputElement | null>(null)
+const inventoryCatalog = ref<BookApiDto[]>([])
+const newLoanError = ref('')
 
 const newLoanForm = ref({
   folio: '',
@@ -214,6 +219,28 @@ const newLoanForm = ref({
   controlNumber: '',
   careerKey: 'sistemas',
 })
+
+const matchedCatalogBook = computed<BookApiDto | undefined>(() => {
+  const clean = newLoanForm.value.folio.trim().replace(/^#+/, '').trim().toLowerCase()
+  if (!clean) return undefined
+  return inventoryCatalog.value.find(
+    (b) => b.folio.trim().replace(/^#+/, '').trim().toLowerCase() === clean,
+  )
+})
+
+watch(matchedCatalogBook, (book) => {
+  if (book) {
+    newLoanForm.value.bookTitle = book.title
+  }
+})
+
+async function fetchInventoryCatalogForLoan() {
+  try {
+    inventoryCatalog.value = await searchBooks({ status: 'all' })
+  } catch {
+    // Mantiene catálogo vacío si el backend no está conectado
+  }
+}
 
 const metricsBase = ref({
   activeLoans: 142,
@@ -285,15 +312,23 @@ const filteredLoans = computed(() => {
   })
 })
 
-const LOANS_PER_PAGE = 3
+const LOANS_PER_PAGE = 10
 
 const totalLoanPages = computed(() =>
   Math.max(1, Math.ceil(filteredLoans.value.length / LOANS_PER_PAGE)),
 )
 
-const loanPageNumbers = computed(() =>
-  Array.from({ length: totalLoanPages.value }, (_, index) => index + 1),
-)
+const visibleLoanPageItems = computed<(number | '...')[]>(() => {
+  const total = totalLoanPages.value
+  const current = currentPage.value
+  if (total <= 6) {
+    return Array.from({ length: total }, (_, index) => index + 1)
+  }
+  if (current <= 5 || current === total) {
+    return [1, 2, 3, 4, 5, '...', total]
+  }
+  return [1, 2, 3, 4, '...', current, '...', total]
+})
 
 const paginatedLoans = computed(() => {
   const safePage = Math.min(Math.max(1, currentPage.value), totalLoanPages.value)
@@ -436,34 +471,43 @@ async function renewLoan(loan: LoanRecord) {
 
 function sendReminder(loan: LoanRecord) {
   notify(
-    `Alerta de BLOQUEO DE INSCRIPCIÓN enviada a ${loan.studentName} (Control ${loan.controlNumber}) por adeudo del ejemplar Folio ${loan.folio}.`,
+    `Alerta de BLOQUEO DE INSCRIPCIÓN enviada a ${loan.studentName} (Control ${loan.controlNumber}) por no haber entregado el ejemplar Folio ${loan.folio}.`,
     'warning',
   )
 }
 
 function openNewLoanModal() {
+  newLoanError.value = ''
   newLoanForm.value = {
-    folio: '5000',
+    folio: '',
     bookTitle: '',
     studentName: '',
     controlNumber: '',
     careerKey: 'sistemas',
   }
   showNewLoanModal.value = true
+  void fetchInventoryCatalogForLoan()
 }
 
 async function submitNewLoan() {
   if (isProcessing.value) return
+  newLoanError.value = ''
   const folioClean = newLoanForm.value.folio.trim().replace(/^#+/, '')
-  const bookTitle = newLoanForm.value.bookTitle.trim()
+  const bookTitle = (matchedCatalogBook.value?.title ?? newLoanForm.value.bookTitle).trim()
   const studentName = newLoanForm.value.studentName.trim()
   const controlNumber = newLoanForm.value.controlNumber.trim()
   if (!folioClean || !bookTitle || !studentName || !controlNumber) return
 
-  const numericFolio = Number.parseInt(folioClean, 10)
-  if (!Number.isNaN(numericFolio) && numericFolio < 5000) {
-    notify('El folio del libro debe ser a partir del número 5000 en adelante.', 'warning')
-    return
+  if (inventoryCatalog.value.length > 0) {
+    const foundBook = matchedCatalogBook.value
+    if (!foundBook) {
+      newLoanError.value = `El folio "${folioClean}" no existe en el Inventario. Primero regístralo en el módulo de Inventario.`
+      return
+    }
+    if (foundBook.statusId !== 1) {
+      newLoanError.value = `El ejemplar "${foundBook.title}" (Folio ${folioClean}) tiene estado "${foundBook.statusName}" en Inventario. Solo se pueden prestar libros con estado "Disponible".`
+      return
+    }
   }
 
   // Verificar si el estudiante tiene un bloqueo de inscripción activo antes de prestarle otro libro
@@ -471,10 +515,8 @@ async function submitNewLoan() {
     (b) => b.controlNumber.toLowerCase() === controlNumber.toLowerCase(),
   )
   if (existingBlocked) {
-    notify(
-      `ALERTA DE BLOQUEO DE INSCRIPCIÓN: El estudiante ${existingBlocked.studentName} (${controlNumber}) tiene bloqueo activo por el libro "${existingBlocked.bookTitle}" (Folio ${existingBlocked.folio}). Debe devolverlo primero.`,
-      'warning',
-    )
+    newLoanError.value = `BLOQUEO DE INSCRIPCIÓN ACTIVO: ${existingBlocked.studentName} (${controlNumber}) tiene vencido el libro "${existingBlocked.bookTitle}" (Folio ${existingBlocked.folio}). Debe devolverlo primero.`
+    notify(newLoanError.value, 'warning')
     return
   }
 
@@ -491,39 +533,48 @@ async function submitNewLoan() {
         controlNumber,
         careerKey: newLoanForm.value.careerKey,
       })
-    } catch {
-      // Registro local con plazo oficial de 3 días
+    } catch (error) {
+      if (axios.isAxiosError(error) && (error.response?.status === 409 || error.response?.status === 400)) {
+        const msg = (error.response.data as { message?: string })?.message
+        newLoanError.value = msg || 'No se pudo registrar el préstamo.'
+        return
+      }
     }
 
-    const newId = createdLoan?.id ?? Math.max(0, ...loans.value.map((item) => item.id)) + 1
-    const startDateLabel = createdLoan?.loanDate ?? formatShortDate(new Date())
-    const dueDateLabel = createdLoan?.dueDate ?? addDaysToShortDate(3)
+    await Promise.all([fetchCirculationFromBackend(), fetchInventoryCatalogForLoan()])
 
-    loans.value.unshift({
-      id: newId,
-      folio: folioClean,
-      bookTitle,
-      bookFullTitle: bookTitle,
-      bookSubtitle: 'Préstamo de mostrador (Plazo 3 días) • TecNM Monclova',
-      studentName,
-      controlNumber,
-      careerKey: newLoanForm.value.careerKey,
-      careerLabel: career?.label ?? 'Ing. en Sistemas',
-      loanDate: startDateLabel,
-      dueDate: dueDateLabel,
-      state: 'en_tiempo',
-      statusText: 'En tiempo (Plazo 3 días)',
-      isOverdue: false,
-      isDueToday: false,
-      hasEnrollmentBlock: false,
-      enrollmentBlockReason: null,
-      daysOverdue: 0,
-    })
-    metricsBase.value.activeLoans += 1
+    if (!createdLoan) {
+      const newId = Math.max(0, ...loans.value.map((item) => item.id)) + 1
+      const startDateLabel = formatShortDate(new Date())
+      const dueDateLabel = addDaysToShortDate(3)
+
+      loans.value.unshift({
+        id: newId,
+        folio: folioClean,
+        bookTitle,
+        bookFullTitle: bookTitle,
+        bookSubtitle: 'Préstamo de mostrador (Plazo 3 días) • TecNM Monclova',
+        studentName,
+        controlNumber,
+        careerKey: newLoanForm.value.careerKey,
+        careerLabel: career?.label ?? 'Ing. Informática',
+        loanDate: startDateLabel,
+        dueDate: dueDateLabel,
+        state: 'en_tiempo',
+        statusText: 'En tiempo (Plazo 3 días)',
+        isOverdue: false,
+        isDueToday: false,
+        hasEnrollmentBlock: false,
+        enrollmentBlockReason: null,
+        daysOverdue: 0,
+      })
+      metricsBase.value.activeLoans += 1
+    }
+
     activeTab.value = 'activos'
     showNewLoanModal.value = false
     notify(
-      `Préstamo de Folio ${folioClean} registrado por 3 días (entrega límite: ${dueDateLabel}) para ${studentName}.`,
+      `Préstamo de Folio ${folioClean} ("${bookTitle}") registrado por 3 días para ${studentName}. Su estatus en Inventario cambió automáticamente a "Prestado".`,
       'success',
     )
   } finally {
@@ -561,7 +612,7 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  void fetchCirculationFromBackend()
+  void Promise.all([fetchCirculationFromBackend(), fetchInventoryCatalogForLoan()])
   window.addEventListener('keydown', handleKeydown)
 })
 
@@ -572,60 +623,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="circulation-view flex flex-col flex-1 min-h-screen bg-background">
-    <!-- Top Sticky Header -->
-    <header class="sticky top-0 z-30 w-full h-16 bg-surface-container-lowest/95 backdrop-blur shadow-[0_1px_8px_rgba(27,57,106,0.05)] border-b border-surface-container-high px-4 sm:px-8 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="flex items-center gap-1.5 text-on-surface-variant font-label-sm text-label-sm truncate">
-          <span class="hover:text-primary transition-colors hidden sm:inline">TecNM Monclova</span>
-          <span class="material-symbols-outlined text-[14px] hidden sm:inline">chevron_right</span>
-          <span class="text-primary font-semibold truncate">Centro de Información y Biblioteca</span>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-3 shrink-0">
-        <div class="hidden md:flex items-center gap-2 bg-surface-container-low px-3 py-1.5 rounded-lg border border-outline-variant/40 w-72">
-          <span class="material-symbols-outlined text-outline text-[18px] shrink-0">search</span>
-          <input
-            ref="headerSearchRef"
-            v-model="globalSearch"
-            type="text"
-            class="circulation-bare-input w-full !min-h-0 !p-0 !border-0 !bg-transparent !shadow-none text-on-surface font-body-sm !text-body-sm placeholder:text-on-surface-variant focus:outline-none"
-            placeholder="Buscar por título, folio o matrícula..."
-            aria-label="Buscar por título, folio o matrícula"
-          />
-          <kbd class="bg-surface-container-lowest text-outline font-citation-code text-[10px] px-1.5 py-0.5 rounded border border-outline-variant/60 shadow-xs shrink-0">
-            ⌘K
-          </kbd>
-        </div>
-
-        <div class="flex items-center gap-1.5">
-          <button
-            type="button"
-            class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors"
-            title="Notificaciones"
-            aria-label="Notificaciones"
-            @click="notify(`Tienes ${metricsBase.overdueLoans} préstamos vencidos y ${metricsBase.webRenewals} solicitudes de renovación pendientes.`, 'warning')"
-          >
-            <span class="material-symbols-outlined text-[20px]">notifications</span>
-          </button>
-          <button
-            type="button"
-            class="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors"
-            title="Manual de Procedimientos e Información"
-            aria-label="Manual de Procedimientos e Información"
-            @click="notify('Reglamento de circulación TecNM Monclova: plazo de entrega de 3 días, renovación por +3 días adicionales. Los adeudos vencidos generan bloqueo de inscripción (sin multas monetarias).', 'info')"
-          >
-            <span class="material-symbols-outlined text-[20px]">help_outline</span>
-          </button>
-          <div class="h-5 w-px bg-surface-container-high mx-1 hidden sm:block"></div>
-          <div class="hidden sm:flex items-center gap-1.5 bg-surface-container-low px-3 py-1 rounded-full text-secondary font-label-sm text-label-sm font-semibold">
-            <span class="material-symbols-outlined text-[16px]">school</span>
-            <span>Campus Monclova</span>
-          </div>
-        </div>
-      </div>
-    </header>
-
     <main class="w-full flex-1 px-4 sm:px-8 py-6 bg-background">
       <div class="max-w-[1520px] mx-auto flex flex-col gap-6">
         <!-- Header Title & Action Toolbar -->
@@ -634,7 +631,7 @@ onBeforeUnmount(() => {
             <div class="flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-secondary"></span>
               <span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest font-semibold">
-                Circulación Activa • Semestre Ago-Dic 2024
+                Circulación Activa • TecNM Campus Monclova
               </span>
             </div>
             <h1 class="font-headline-lg !text-[26px] sm:!text-[30px] font-bold text-primary tracking-tight">
@@ -643,26 +640,6 @@ onBeforeUnmount(() => {
             <p class="font-body-md text-body-md !text-on-surface-variant !max-w-none">
               Control integral de préstamos (plazo 3 días), renovaciones (+3 días), devoluciones y alertas de bloqueo de inscripción
             </p>
-          </div>
-
-          <div class="flex items-center gap-3 flex-wrap">
-            <div class="flex items-center gap-2.5 bg-surface-container-lowest px-4 py-2 rounded-xl shadow-sm border border-surface-container-high">
-              <span class="material-symbols-outlined text-secondary text-[20px]">calendar_today</span>
-              <div class="flex flex-col">
-                <span class="text-[11px] text-on-surface-variant font-medium leading-none">Fecha Actual</span>
-                <span class="font-label-md text-label-md font-bold text-primary leading-tight mt-0.5">
-                  Jueves, 08 de Agosto
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              class="flex items-center gap-2 bg-surface-container-lowest hover:bg-surface-container text-primary border border-surface-container-high px-4 py-2.5 rounded-xl transition-all font-label-md text-label-md shadow-sm"
-              @click="printExitPass"
-            >
-              <span class="material-symbols-outlined text-[18px]">print</span>
-              <span>Pase de Salida</span>
-            </button>
           </div>
         </div>
 
@@ -900,7 +877,7 @@ onBeforeUnmount(() => {
                   <span class="text-xs font-bold text-slate-900 truncate">{{ alert.studentName }}</span>
                 </div>
                 <span class="text-[11px] text-slate-600 truncate mt-0.5">
-                  {{ alert.careerLabel }} • Adeuda Folio <strong>{{ alert.folio }}</strong> ({{ alert.bookTitle }})
+                  {{ alert.careerLabel }} • Pendiente de entregar Folio <strong>{{ alert.folio }}</strong> ({{ alert.bookTitle }})
                 </span>
                 <span class="text-[10.5px] text-rose-700 font-semibold mt-0.5">
                   Venció el {{ alert.dueDate }} ({{ alert.daysOverdue }} {{ alert.daysOverdue === 1 ? 'día' : 'días' }} de retraso)
@@ -1277,47 +1254,50 @@ onBeforeUnmount(() => {
                 </table>
               </div>
 
-              <div class="px-5 py-3.5 bg-surface-container-low/40 border-t border-surface-container-high/60 flex flex-col sm:flex-row items-center justify-between gap-3">
-                <div class="font-body-sm text-[12px] text-on-surface-variant flex items-center gap-2">
-                  <span>
-                    Mostrando <strong>{{ paginatedLoans.length }}</strong> de
-                    <strong>{{ filteredLoans.length }}</strong>
-                    registros {{ activeTab === 'historial' ? 'en historial' : 'filtrados' }}
-                  </span>
-                  <span class="w-1 h-1 rounded-full bg-outline-variant"></span>
-                  <span>Página {{ currentPage }} de {{ totalLoanPages }}</span>
-                </div>
-                <div class="flex items-center gap-1.5">
+              <div class="px-5 py-3.5 bg-surface-container-low/40 border-t border-surface-container-high/60 flex flex-col sm:flex-row items-center justify-center gap-3">
+                <div class="flex items-center justify-center flex-wrap gap-1.5">
                   <button
                     type="button"
-                    class="px-3.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-label-sm text-label-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                    class="w-9 h-9 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-500 disabled:opacity-40 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                     :disabled="currentPage <= 1"
+                    aria-label="Página anterior"
                     @click="currentPage = Math.max(1, currentPage - 1)"
                   >
-                    Anterior
+                    <span class="material-symbols-outlined text-base">chevron_left</span>
                   </button>
+                  <template v-for="(item, idx) in visibleLoanPageItems" :key="`${item}-${idx}`">
+                    <span
+                      v-if="item === '...'"
+                      class="w-9 h-9 rounded-lg bg-white border border-slate-200 text-slate-600 font-label-md text-xs font-bold flex items-center justify-center select-none"
+                    >
+                      ...
+                    </span>
+                    <button
+                      v-else
+                      type="button"
+                      :class="[
+                        'w-9 h-9 rounded-lg font-label-md text-xs transition-colors cursor-pointer',
+                        currentPage === item
+                          ? 'bg-primary text-white font-bold shadow-sm'
+                          : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200',
+                      ]"
+                      @click="currentPage = item"
+                    >
+                      {{ item }}
+                    </button>
+                  </template>
                   <button
-                    v-for="page in loanPageNumbers"
-                    :key="page"
                     type="button"
-                    :class="[
-                      'w-8 h-8 rounded-lg font-label-sm text-xs font-bold transition-colors cursor-pointer',
-                      currentPage === page
-                        ? 'bg-primary text-on-primary shadow-xs'
-                        : 'bg-surface-container hover:bg-surface-container-high text-primary',
-                    ]"
-                    @click="currentPage = page"
-                  >
-                    {{ page }}
-                  </button>
-                  <button
-                    type="button"
-                    class="px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-sm text-label-sm font-semibold transition-colors shadow-xs disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                    class="w-9 h-9 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 disabled:opacity-40 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                     :disabled="currentPage >= totalLoanPages"
+                    aria-label="Página siguiente"
                     @click="currentPage = Math.min(totalLoanPages, currentPage + 1)"
                   >
-                    Siguiente
+                    <span class="material-symbols-outlined text-base">chevron_right</span>
                   </button>
+                  <span class="ml-3 font-body-sm text-xs text-slate-500 font-medium">
+                    Página {{ currentPage }} de {{ totalLoanPages }} (Mostrando {{ paginatedLoans.length }} de {{ filteredLoans.length }} ejemplares)
+                  </span>
                 </div>
               </div>
             </div>
@@ -1410,14 +1390,15 @@ onBeforeUnmount(() => {
         <form class="p-6 flex flex-col gap-4 text-xs" @submit.prevent="submitNewLoan">
           <div class="circulation-form-grid">
             <div>
-              <label class="block font-bold text-slate-700 mb-1" for="loanFolio">Folio del Ejemplar (5000+) *</label>
+              <label class="block font-bold text-slate-700 mb-1" for="loanFolio">Folio del Ejemplar *</label>
               <input
                 id="loanFolio"
                 v-model="newLoanForm.folio"
                 type="text"
                 required
-                placeholder="Ej. 5000"
+                placeholder="Ej. 5000 o 69"
                 class="circulation-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-semibold !text-xs"
+                @input="newLoanError = ''"
               />
             </div>
             <div>
@@ -1427,10 +1408,28 @@ onBeforeUnmount(() => {
                 v-model="newLoanForm.controlNumber"
                 type="text"
                 required
-                placeholder="Ej. 21280541"
+                placeholder="Ej. I24050400"
                 class="circulation-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-semibold !text-xs"
+                @input="newLoanError = ''"
               />
             </div>
+          </div>
+
+          <div
+            v-if="matchedCatalogBook"
+            :class="[
+              'px-3.5 py-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-between gap-2',
+              matchedCatalogBook.statusId === 1
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800',
+            ]"
+          >
+            <span class="truncate">
+              <strong>Inventario:</strong> {{ matchedCatalogBook.title }} (Estante {{ matchedCatalogBook.shelfName.replace(/^Estante\s+/i, '') }})
+            </span>
+            <span class="px-2 py-0.5 rounded-full bg-white border text-[10.5px] font-bold shrink-0">
+              {{ matchedCatalogBook.statusName }}
+            </span>
           </div>
 
           <div>
@@ -1440,10 +1439,25 @@ onBeforeUnmount(() => {
               v-model="newLoanForm.bookTitle"
               type="text"
               required
-              placeholder="Ej. Sistemas Operativos Modernos"
-              class="circulation-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 !text-xs"
+              :readonly="Boolean(matchedCatalogBook)"
+              placeholder="Se autocompleta al ingresar un folio del Inventario"
+              :class="[
+                'circulation-input w-full !h-10 !min-h-0 !px-3 !py-0 !rounded-lg border !text-xs',
+                matchedCatalogBook
+                  ? 'bg-slate-100 text-slate-700 border-slate-200 font-semibold'
+                  : 'bg-white text-slate-800 border-slate-300',
+              ]"
             />
           </div>
+
+          <p
+            v-if="newLoanError"
+            class="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
+            role="alert"
+          >
+            <span class="material-symbols-outlined text-sm text-rose-600">error</span>
+            <span>{{ newLoanError }}</span>
+          </p>
 
           <div>
             <label class="block font-bold text-slate-700 mb-1" for="loanStudentName">Nombre del Estudiante *</label>

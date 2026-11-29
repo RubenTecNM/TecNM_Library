@@ -79,10 +79,17 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     [HttpPut("{id:int}/status")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateBookStatusRequest req)
     {
-        var updated = await bookService.UpdateStatusAsync(id, req);
-        if (!updated)
+        var (updated, error, isNotFound, isConflict) = await bookService.UpdateStatusAsync(id, req);
+        if (isNotFound)
         {
-            return NotFound(new { message = "Ejemplar no encontrado." });
+            return NotFound(new { message = error ?? "Ejemplar no encontrado." });
+        }
+
+        if (error is not null || !updated)
+        {
+            return isConflict
+                ? Conflict(new { message = error })
+                : BadRequest(new { message = error });
         }
 
         return Ok(new { message = "Estado actualizado correctamente.", bookId = id, statusId = req.StatusId });
@@ -110,10 +117,12 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     [HttpPost("shelves")]
     public async Task<ActionResult<ShelfDto>> CreateShelf([FromBody] CreateShelfRequest req)
     {
-        var (shelf, error) = await bookService.CreateShelfAsync(req);
+        var (shelf, error, isConflict) = await bookService.CreateShelfAsync(req);
         if (error is not null)
         {
-            return BadRequest(new { message = error });
+            return isConflict
+                ? Conflict(new { message = error })
+                : BadRequest(new { message = error });
         }
 
         return Ok(shelf);
@@ -129,10 +138,12 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     [HttpPost("topics")]
     public async Task<ActionResult<TopicDto>> CreateTopic([FromBody] CreateTopicRequest req)
     {
-        var (topic, error) = await bookService.CreateTopicAsync(req);
+        var (topic, error, isConflict) = await bookService.CreateTopicAsync(req);
         if (error is not null)
         {
-            return BadRequest(new { message = error });
+            return isConflict
+                ? Conflict(new { message = error })
+                : BadRequest(new { message = error });
         }
 
         return Ok(topic);

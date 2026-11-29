@@ -13,12 +13,12 @@ public interface IBookService
     Task<NextFolioDto> GetNextAvailableFolioAsync();
     Task<(BookDto? Book, string? Error, bool IsConflict)> CreateBookAsync(CreateBookRequest req);
     Task<(BookDto? Book, string? Error, bool IsNotFound, bool IsConflict)> UpdateBookAsync(int id, UpdateBookRequest req);
-    Task<bool> UpdateStatusAsync(int id, UpdateBookStatusRequest req);
+    Task<(bool Updated, string? Error, bool IsNotFound, bool IsConflict)> UpdateStatusAsync(int id, UpdateBookStatusRequest req);
     Task<bool> SoftDeleteAsync(int id);
     Task<IReadOnlyList<ShelfDto>> GetShelvesAsync();
-    Task<(ShelfDto? Shelf, string? Error)> CreateShelfAsync(CreateShelfRequest req);
+    Task<(ShelfDto? Shelf, string? Error, bool IsConflict)> CreateShelfAsync(CreateShelfRequest req);
     Task<IReadOnlyList<TopicDto>> GetTopicsAsync();
-    Task<(TopicDto? Topic, string? Error)> CreateTopicAsync(CreateTopicRequest req);
+    Task<(TopicDto? Topic, string? Error, bool IsConflict)> CreateTopicAsync(CreateTopicRequest req);
     Task<IReadOnlyList<BookStatusDto>> GetStatusesAsync();
 }
 
@@ -243,6 +243,11 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             shelfId = resolvedShelf.Id;
         }
 
+        if (req.StatusId is not (1 or 5))
+        {
+            return (null, "Un ejemplar de nuevo ingreso solo puede registrarse con estatus inicial 'Disponible' o 'En catálogo'.", false);
+        }
+
         var book = new Book
         {
             Title = req.Title.Trim(),
@@ -259,6 +264,11 @@ public sealed class BookService(TecNMDbContext db) : IBookService
 
         db.Books.Add(book);
         await db.SaveChangesAsync();
+
+        if (req.Topics is { Count: > 0 })
+        {
+            await SyncBookTopicsAsync(book.Id, req.Topics);
+        }
 
         var created = await GetBookByIdAsync(book.Id);
         return (created, null, false);
@@ -280,12 +290,6 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         if (!string.IsNullOrWhiteSpace(req.Folio))
         {
             var cleanedFolio = NormalizeFolio(req.Folio);
-            if (int.TryParse(cleanedFolio, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
-                && parsed < MinimumStartingFolio)
-            {
-                return (null, $"El folio debe ser igual o mayor a {MinimumStartingFolio}.", false, false);
-            }
-
             var duplicate = await db.Books
                 .IgnoreQueryFilters()
                 .AnyAsync(b => b.Id != id && (b.Folio == cleanedFolio || b.Folio == "#" + cleanedFolio));
@@ -303,8 +307,25 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         book.Note = req.Note?.Trim();
         book.Dewey = string.IsNullOrWhiteSpace(req.Dewey) ? book.Dewey : req.Dewey.Trim();
         book.Cutter = string.IsNullOrWhiteSpace(req.Cutter) ? book.Cutter : req.Cutter.Trim();
-        if (req.StatusId is >= 1 and <= 5)
+        if (req.StatusId is >= 1 and <= 5 && req.StatusId != book.StatusId)
         {
+            var hasActiveLoan = await db.Loans.AnyAsync(l => l.BookId == id && l.ReturnDate == null);
+            if (book.StatusId == 2 || hasActiveLoan)
+            {
+                return (null, "Este ejemplar se encuentra en un préstamo activo. Para liberarlo o cambiar su estado, primero registre su devolución en el módulo de Circulación y Préstamos.", false, true);
+            }
+            if (book.StatusId == 4)
+            {
+                return (null, "Este ejemplar ya fue dado de baja por dictamen. Su estatus es definitivo y no puede modificarse.", false, true);
+            }
+            if (req.StatusId == 2)
+            {
+                return (null, "No se puede cambiar el estado a 'Prestado' manualmente desde Inventario. Registre el préstamo en el módulo de Circulación y Préstamos.", false, true);
+            }
+            if (req.StatusId == 4)
+            {
+                return (null, "Para dar de baja un ejemplar debe utilizar la acción 'Dar de Baja' e indicar el motivo del dictamen.", false, true);
+            }
             book.StatusId = req.StatusId;
         }
 
@@ -317,16 +338,38 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         book.DateUpdate = DateTime.UtcNow;
         await db.SaveChangesAsync();
 
+        if (req.Topics is not null)
+        {
+            await SyncBookTopicsAsync(book.Id, req.Topics);
+        }
+
         var updated = await GetBookByIdAsync(book.Id);
         return (updated, null, false, false);
     }
 
-    public async Task<bool> UpdateStatusAsync(int id, UpdateBookStatusRequest req)
+    public async Task<(bool Updated, string? Error, bool IsNotFound, bool IsConflict)> UpdateStatusAsync(int id, UpdateBookStatusRequest req)
     {
         var book = await db.Books.FindAsync(id);
         if (book is null)
         {
-            return false;
+            return (false, "Ejemplar no encontrado.", true, false);
+        }
+
+        if (req.StatusId != book.StatusId)
+        {
+            var hasActiveLoan = await db.Loans.AnyAsync(l => l.BookId == id && l.ReturnDate == null);
+            if (book.StatusId == 2 || hasActiveLoan)
+            {
+                return (false, "Este ejemplar se encuentra en un préstamo activo. Para liberarlo o cambiar su estado, primero registre su devolución en el módulo de Circulación y Préstamos.", false, true);
+            }
+            if (book.StatusId == 4)
+            {
+                return (false, "Este ejemplar ya fue dado de baja por dictamen. Su estatus es definitivo y no puede modificarse.", false, true);
+            }
+            if (req.StatusId == 2)
+            {
+                return (false, "No se puede cambiar el estado a 'Prestado' manualmente desde Inventario. Registre el préstamo en el módulo de Circulación y Préstamos.", false, true);
+            }
         }
 
         book.StatusId = req.StatusId;
@@ -337,7 +380,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         book.DateUpdate = DateTime.UtcNow;
 
         await db.SaveChangesAsync();
-        return true;
+        return (true, null, false, false);
     }
 
     public async Task<bool> SoftDeleteAsync(int id)
@@ -357,22 +400,106 @@ public sealed class BookService(TecNMDbContext db) : IBookService
 
     public async Task<IReadOnlyList<ShelfDto>> GetShelvesAsync()
     {
-        return await db.Shelves
+        var shelves = await db.Shelves
             .AsNoTracking()
-            .OrderBy(s => s.Id)
             .Select(s => new ShelfDto(s.Id, s.Name))
             .ToListAsync();
+
+        return shelves
+            .OrderBy(s => ParseShelfCoordinates(s.Name).Rack)
+            .ThenBy(s => ParseShelfCoordinates(s.Name).Column)
+            .ThenBy(s => ParseShelfCoordinates(s.Name).Level)
+            .ThenBy(s => s.Name)
+            .ToList();
     }
 
-    public async Task<(ShelfDto? Shelf, string? Error)> CreateShelfAsync(CreateShelfRequest req)
+    public async Task<(ShelfDto? Shelf, string? Error, bool IsConflict)> CreateShelfAsync(CreateShelfRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.Name))
         {
-            return (null, "El código o nombre del estante es obligatorio.");
+            return (null, "El código del estante es obligatorio.", false);
         }
 
-        var shelf = await ResolveOrCreateShelfAsync(req.Name);
-        return (new ShelfDto(shelf.Id, shelf.Name), null);
+        var code = CleanShelfCode(req.Name);
+        if (!TryValidateShelfCode(code, out var validationError))
+        {
+            return (null, validationError, false);
+        }
+
+        var normalized = NormalizeSearchText(code);
+        var shelves = await db.Shelves.ToListAsync();
+        var existing = shelves.FirstOrDefault(s =>
+            NormalizeSearchText(CleanShelfCode(s.Name)) == normalized);
+
+        if (existing is not null)
+        {
+            return (null, $"El estante '{CleanShelfCode(existing.Name)}' ya existe en el catálogo.", true);
+        }
+
+        var formattedName = $"Estante {code}";
+        var newShelf = new Shelf
+        {
+            Name = formattedName,
+            DateCreate = DateTime.UtcNow,
+            IdStatus = true
+        };
+
+        db.Shelves.Add(newShelf);
+        await db.SaveChangesAsync();
+        return (new ShelfDto(newShelf.Id, newShelf.Name), null, false);
+    }
+
+    private static string CleanShelfCode(string rawName)
+    {
+        var cleaned = rawName.Trim();
+        if (cleaned.StartsWith("Estante ", StringComparison.OrdinalIgnoreCase))
+        {
+            cleaned = cleaned["Estante ".Length..].Trim();
+        }
+        return cleaned;
+    }
+
+    private static (int Rack, int Column, int Level) ParseShelfCoordinates(string rawName)
+    {
+        var code = CleanShelfCode(rawName);
+        var parts = code.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 3
+            && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var r)
+            && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var c)
+            && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
+        {
+            return (r, c, l);
+        }
+        return (int.MaxValue, int.MaxValue, int.MaxValue);
+    }
+
+    private static bool TryValidateShelfCode(string code, out string? error)
+    {
+        var parts = code.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length != 3
+            || !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var rack)
+            || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var col)
+            || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var level)
+            || rack < 1)
+        {
+            error = "El código de estante debe tener formato numérico Estante.Columna.Repisa (ej. 1.1.1, 8.3.5, 9.1.1).";
+            return false;
+        }
+
+        if (col is < 1 or > 3)
+        {
+            error = $"La columna '{col}' no es válida: cada estante tiene 3 columnas (1 a 3).";
+            return false;
+        }
+
+        if (level is < 1 or > 5)
+        {
+            error = $"La repisa '{level}' no es válida: cada columna tiene 5 repisas (1 a 5).";
+            return false;
+        }
+
+        error = null;
+        return true;
     }
 
     public async Task<IReadOnlyList<TopicDto>> GetTopicsAsync()
@@ -384,11 +511,11 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             .ToListAsync();
     }
 
-    public async Task<(TopicDto? Topic, string? Error)> CreateTopicAsync(CreateTopicRequest req)
+    public async Task<(TopicDto? Topic, string? Error, bool IsConflict)> CreateTopicAsync(CreateTopicRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.Name))
         {
-            return (null, "El nombre del tema es obligatorio.");
+            return (null, "El nombre del tema es obligatorio.", false);
         }
 
         var normalized = NormalizeSearchText(req.Name);
@@ -396,7 +523,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         var match = existingTopics.FirstOrDefault(t => NormalizeSearchText(t.Name) == normalized);
         if (match is not null)
         {
-            return (new TopicDto(match.Id, match.Name), null);
+            return (null, $"El tema '{match.Name}' ya existe en el catálogo.", true);
         }
 
         var topic = new Topic
@@ -408,7 +535,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
 
         db.Topics.Add(topic);
         await db.SaveChangesAsync();
-        return (new TopicDto(topic.Id, topic.Name), null);
+        return (new TopicDto(topic.Id, topic.Name), null, false);
     }
 
     public async Task<IReadOnlyList<BookStatusDto>> GetStatusesAsync()
@@ -449,6 +576,59 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         db.Shelves.Add(newShelf);
         await db.SaveChangesAsync();
         return newShelf;
+    }
+
+    private async Task SyncBookTopicsAsync(int bookId, IReadOnlyList<string> rawTopics)
+    {
+        var cleanedNames = rawTopics
+            .SelectMany(t => t.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var existingLinks = await db.BookTopics
+            .Where(bt => bt.BookId == bookId)
+            .ToListAsync();
+
+        if (existingLinks.Count > 0)
+        {
+            db.BookTopics.RemoveRange(existingLinks);
+            await db.SaveChangesAsync();
+        }
+
+        if (cleanedNames.Count == 0)
+        {
+            return;
+        }
+
+        var allTopics = await db.Topics.ToListAsync();
+        foreach (var topicName in cleanedNames)
+        {
+            var norm = NormalizeSearchText(topicName);
+            var topic = allTopics.FirstOrDefault(t => NormalizeSearchText(t.Name) == norm);
+            if (topic is null)
+            {
+                topic = new Topic
+                {
+                    Name = topicName.Trim(),
+                    DateCreate = DateTime.UtcNow,
+                    IdStatus = true
+                };
+                db.Topics.Add(topic);
+                await db.SaveChangesAsync();
+                allTopics.Add(topic);
+            }
+
+            db.BookTopics.Add(new BookTopic
+            {
+                BookId = bookId,
+                TopicId = topic.Id,
+                DateCreate = DateTime.UtcNow,
+                IdStatus = true
+            });
+        }
+
+        await db.SaveChangesAsync();
     }
 
     private static BookDto MapToDto(Book b)
