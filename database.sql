@@ -265,6 +265,7 @@ CREATE TABLE Visit (
     librarian_id INT NOT NULL,
     service_id INT NOT NULL,
     entryDate TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    shift VARCHAR(20) NOT NULL DEFAULT 'Matutino',
     notes TEXT NULL,
     -- Campos de Auditoría Obligatorios
     idUserCreate INT NOT NULL DEFAULT 1,
@@ -274,10 +275,11 @@ CREATE TABLE Visit (
     idUserDelete INT NULL,
     dateDelete TIMESTAMP NULL,
     idStatus BIT(1) NOT NULL DEFAULT B'1',
-    -- Llaves Foráneas
+    -- Llaves Foráneas y Restricciones
     CONSTRAINT fk_visit_borrower FOREIGN KEY (borrower_id) REFERENCES Borrower(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_visit_librarian FOREIGN KEY (librarian_id) REFERENCES Borrower(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT fk_visit_service FOREIGN KEY (service_id) REFERENCES Service(id) ON UPDATE CASCADE ON DELETE RESTRICT
+    CONSTRAINT fk_visit_service FOREIGN KEY (service_id) REFERENCES Service(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT chk_visit_shift CHECK (shift IN ('Matutino', 'Vespertino'))
 );
 
 CREATE INDEX idx_visit_service_entry ON Visit (service_id, entryDate);
@@ -632,11 +634,11 @@ INSERT INTO Service (id, name, description, idUserCreate, dateCreate, idStatus) 
 SELECT setval('Service_id_seq', (SELECT MAX(id) FROM Service));
 
 -- 12. Visitas de prueba (Visit)
-INSERT INTO Visit (id, borrower_id, librarian_id, service_id, entryDate, notes, idUserCreate, dateCreate, idStatus) VALUES
-(1, 1, 6, 1, CURRENT_TIMESTAMP - INTERVAL '2 days', 'Consulta de bibliografía para proyecto de Sistemas Operativos', 1, CURRENT_TIMESTAMP, B'1'),
-(2, 2, 6, 2, CURRENT_TIMESTAMP - INTERVAL '1 day', 'Acceso a base de datos digital IEEE', 1, CURRENT_TIMESTAMP, B'1'),
-(3, 3, 7, 3, CURRENT_TIMESTAMP - INTERVAL '4 hours', 'Reunión de equipo para proyecto integrador', 1, CURRENT_TIMESTAMP, B'1'),
-(4, 5, 7, 4, CURRENT_TIMESTAMP - INTERVAL '1 hour', 'Clase de Bases de Datos en sala audiovisual', 1, CURRENT_TIMESTAMP, B'1');
+INSERT INTO Visit (id, borrower_id, librarian_id, service_id, entryDate, shift, notes, idUserCreate, dateCreate, idStatus) VALUES
+(1, 1, 6, 1, CURRENT_TIMESTAMP - INTERVAL '2 days', 'Matutino', 'Consulta de bibliografía para proyecto de Sistemas Operativos', 1, CURRENT_TIMESTAMP, B'1'),
+(2, 2, 6, 2, CURRENT_TIMESTAMP - INTERVAL '1 day', 'Matutino', 'Acceso a base de datos digital IEEE', 1, CURRENT_TIMESTAMP, B'1'),
+(3, 3, 7, 3, CURRENT_TIMESTAMP - INTERVAL '4 hours', 'Vespertino', 'Reunión de equipo para proyecto integrador', 1, CURRENT_TIMESTAMP, B'1'),
+(4, 5, 7, 4, CURRENT_TIMESTAMP - INTERVAL '1 hour', 'Matutino', 'Clase de Bases de Datos en sala audiovisual', 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('Visit_id_seq', (SELECT MAX(id) FROM Visit));
 
 -- ============================================================================
@@ -753,18 +755,13 @@ CREATE TRIGGER trg_audit_bookstatus
 -- 15. Vistas SQL para Lectura de Reportes (Instancia Maestro / Réplica Esclavo)
 -- ----------------------------------------------------------------------------
 
--- Vista 1: Resumen de Asistencia y Visitas por Tipo de Usuario (Alumno, Docente, Administrativo)
---          El turno (shift) se calcula a partir de la hora exacta de entrada en Visit.entryDate:
---          < 15:00 (antes de las 3:00 PM) -> 'Matutino' | >= 15:00 -> 'Vespertino'
+-- Vista 1: Resumen de Asistencia y Visitas por Tipo de Usuario (Alumno, Docente, Administrativo, Otro)
 CREATE OR REPLACE VIEW vw_attendance_summary_by_type AS
 SELECT
     DATE(v.entryDate) AS visit_date,
     b.borrower_type,
     b.gender,
-    CASE
-        WHEN EXTRACT(HOUR FROM v.entryDate) < 15 THEN 'Matutino'
-        ELSE 'Vespertino'
-    END AS shift,
+    v.shift,
     b.major,
     s.name AS service_name,
     COUNT(v.id) AS total_visits
@@ -776,10 +773,7 @@ GROUP BY
     DATE(v.entryDate),
     b.borrower_type,
     b.gender,
-    CASE
-        WHEN EXTRACT(HOUR FROM v.entryDate) < 15 THEN 'Matutino'
-        ELSE 'Vespertino'
-    END,
+    v.shift,
     b.major,
     s.name;
 

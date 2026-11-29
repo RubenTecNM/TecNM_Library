@@ -32,6 +32,7 @@
 | **20** | 2026-11-27 | *pendiente* | BD | Alineación del catálogo `Service` en `database.sql` con los 6 servicios de `AttendanceView.vue` |
 | **21** | 2026-11-27 | *pendiente* | BD | Soporte para `borrower_type = 'Otro'` en restricciones `CHECK` de `Borrower` (`database.sql`) |
 | **22** | 2026-11-28 | *pendiente* | Frontend | Eliminación de la opción **Registrar grupo** y campo **Cantidad** en **Registro de Asistencia** |
+| **23** | 2026-11-29 | *pendiente* | BD + Back + Front | **Registro de Asistencia completo**: `Visit.shift` en BD/EF Core, API `/api/attendance/*` y autocompletado real en Vue |
 
 ---
 
@@ -534,6 +535,45 @@ Cumple **3FN** sin crear una tabla redundante de responsables ni guardar nombres
 ### Qué se modificó
 - **`frontend/src/modules/attendance/views/AttendanceView.vue`:**
   - Se eliminaron el checkbox **Registrar grupo** (`registrarGrupoCheck`), el campo numérico **Cantidad** (`cantidadGrupoInput`), las propiedades reactivas `isGroup` / `groupCount` y `handleGroupToggle` del formulario *Nueva Visita*, dejando el registro enfocado en visitas individuales.
+
+---
+
+## Entrada 23 — Conexión completa de **Registro de Asistencia** (BD + API C#/.NET + Vue)
+
+**Fecha:** 2026-11-29  
+**Alcance:** Base de datos (`database.sql`), Backend (`backend/Features/Attendance/`, `Visit.cs`, `TecNMDbContext.cs`, `Program.cs`) y Frontend (`frontend/src/modules/attendance/`).
+
+### 1. Base de datos (`database.sql`, montado como `01-schema.sql`)
+- En **`Visit`**: se agregó `shift VARCHAR(20) NOT NULL DEFAULT 'Matutino'` con `CONSTRAINT chk_visit_shift CHECK (shift IN ('Matutino', 'Vespertino'))` para guardar el turno al que pertenece el visitante en cada visita, y se actualizaron los `INSERT INTO Visit` semilla.
+- En **`vw_attendance_summary_by_type`**: se reemplazó el cálculo por hora (`EXTRACT(HOUR...)`) por **`v.shift`** en `SELECT` y `GROUP BY`.
+
+### 2. Backend C#/.NET (`backend/Features/Attendance/`)
+- **`Visit.cs` y `TecNMDbContext.cs`:** se agregó `Shift` (`string`, default `"Matutino"`) mapeado a `shift`.
+- **`AttendanceDtos.cs`:** contratos `VisitDto`, `CreateVisitRequest` (`{ borrowerId, serviceId, entryDate, shift, notes }`) y `AttendanceBorrowerDto`.
+- **`AttendanceService.cs` (`IAttendanceService`):**
+  - `GetVisitsAsync(from, to)`: consulta LINQ asíncrona filtrando por rango de fechas en `Visit.EntryDate`.
+  - `SearchBorrowersAsync(search)`: búsqueda insensible a mayúsculas (`EF.Functions.ILike`) por nombre, `institutional_id`, `studentid` o `employeeid` (límite 15 resultados).
+  - `CreateVisitAsync(req, sessionLibrarianId)`: valida `borrowerId`, `serviceId` y `shift`, resuelve `librarianId` desde sesión (o bibliotecario/admin activo), normaliza `entryDate` con `DateTimeKind.Unspecified` para `TIMESTAMP` de PostgreSQL y guarda la visita (`201 Created`).
+  - `SoftDeleteVisitAsync(id)`: anulación lógica (`IdStatus = false`, `DateDelete`).
+- **`AttendanceController.cs` (`/api/attendance`) y `Program.cs`:**
+  - `GET /api/attendance/visits?from=YYYY-MM-DD&to=YYYY-MM-DD`
+  - `GET /api/attendance/borrowers?search=...`
+  - `POST /api/attendance/visits`
+  - `DELETE /api/attendance/visits/{id}`
+  - Registrado `AddScoped<IAttendanceService, AttendanceService>()` en `Program.cs`.
+
+### 3. Frontend Vue (`frontend/src/modules/attendance/`)
+- **`api/attendanceApi.ts` (nuevo):** cliente HTTP desacoplado sobre `shared/api/http.ts` con soporte de `AbortSignal`.
+- **`views/AttendanceView.vue`:**
+  - `#fechaInput` (`type="date"`) se combina con la hora actual (`new Date()`) al registrar para enviar `entryDate` (`YYYY-MM-DDTHH:mm:ss`) y mostrar la hora real en la columna `HORA`.
+  - `#usuarioSearchInput` incorpora dropdown de autocompletado contra `/api/attendance/borrowers`; al seleccionar asigna `form.borrowerId`, `form.visitorRole` y autocompleta `form.shift` desde `borrower.time` si es `Matutino`/`Vespertino`. Editar el texto limpia `borrowerId` y bloquea el envío si no hay visitante seleccionado.
+  - Mapea `serviceId` (`Presencial: 1`, `Virtual: 2`, `Reunión: 3`, `Clase: 4`, `Mantenimiento: 5`, `Otra: 6`) y conserva intactos diseño, tabla de 6 columnas, filtros (`Hoy`/`Semana`/`Mes` + rango), anulación en BD y exportación CSV.
+
+### 4. Comando de prueba en Docker
+```powershell
+docker compose down -v && docker compose up -d --build
+```
+
 
 
 

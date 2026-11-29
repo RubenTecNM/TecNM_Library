@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import axios from 'axios'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import {
+  createAttendanceVisit,
+  deleteAttendanceVisit,
+  fetchAttendanceVisits,
+  searchAttendanceBorrowers,
+  type AttendanceBorrowerApiDto,
+  type VisitApiDto,
+} from '../api/attendanceApi'
 
 type ServiceType = 'Presencial' | 'Virtual' | 'Reunión' | 'Clase' | 'Mantenimiento' | 'Otra'
 type VisitorRoleType = 'Alumno' | 'Docente' | 'Administrativo' | 'Otro'
@@ -7,6 +16,7 @@ type ShiftType = 'Matutino' | 'Vespertino'
 type FilterPreset = 'hoy' | 'semana' | 'mes' | 'custom'
 
 interface ServiceOption {
+  id: number
   name: ServiceType
   icon: string
   badgeClass: string
@@ -19,14 +29,9 @@ interface VisitorRoleOption {
   tagClass: string
 }
 
-interface SampleVisitor {
-  nombre: string
-  tipo: VisitorRoleType
-  carrera: string
-}
-
 interface VisitRecord {
   id: number
+  borrowerId: number
   dateIso: string
   timeLabel: string
   shift: ShiftType
@@ -51,36 +56,42 @@ const VISITOR_ROLE_META: Record<VisitorRoleType, VisitorRoleOption> = Object.fro
 
 const SERVICE_OPTIONS: ServiceOption[] = [
   {
+    id: 1,
     name: 'Presencial',
     icon: 'menu_book',
     badgeClass: 'bg-blue-100 text-blue-800',
     dotClass: 'bg-blue-600',
   },
   {
+    id: 2,
     name: 'Virtual',
     icon: 'computer',
     badgeClass: 'bg-emerald-100 text-emerald-800',
     dotClass: 'bg-emerald-600',
   },
   {
+    id: 3,
     name: 'Reunión',
     icon: 'groups',
     badgeClass: 'bg-purple-100 text-purple-800',
     dotClass: 'bg-purple-600',
   },
   {
+    id: 4,
     name: 'Clase',
     icon: 'co_present',
     badgeClass: 'bg-amber-100 text-amber-900',
     dotClass: 'bg-amber-600',
   },
   {
+    id: 5,
     name: 'Mantenimiento',
     icon: 'build',
     badgeClass: 'bg-slate-200 text-slate-800',
     dotClass: 'bg-slate-600',
   },
   {
+    id: 6,
     name: 'Otra',
     icon: 'more_horiz',
     badgeClass: 'bg-surface-container text-on-surface',
@@ -92,36 +103,47 @@ const SERVICE_META: Record<ServiceType, ServiceOption> = Object.fromEntries(
   SERVICE_OPTIONS.map((opt) => [opt.name, opt]),
 ) as Record<ServiceType, ServiceOption>
 
-const SAMPLE_USERS: SampleVisitor[] = [
+const SERVICE_ID_BY_NAME: Record<ServiceType, number> = {
+  Presencial: 1,
+  Virtual: 2,
+  Reunión: 3,
+  Clase: 4,
+  Mantenimiento: 5,
+  Otra: 6,
+}
+
+const FALLBACK_BORROWERS: AttendanceBorrowerApiDto[] = [
   {
-    nombre: 'Carlos Alberto Mendoza Rivas',
-    tipo: 'Alumno',
-    carrera: 'Ing. Informática',
+    id: 1,
+    name: 'Carlos Alberto Mendoza Rivas',
+    borrowerType: 'Alumno',
+    institutionalId: '21280541',
+    major: 'Ingeniería en Sistemas Computacionales',
+    time: 'Matutino',
   },
   {
-    nombre: 'Ing. Roberto Hernández D.',
-    tipo: 'Docente',
-    carrera: 'Informática / Docente Titular',
+    id: 2,
+    name: 'Ana Sofía Garza Villalobos',
+    borrowerType: 'Alumno',
+    institutionalId: '22280312',
+    major: 'Ingeniería en Sistemas Computacionales',
+    time: 'Matutino',
   },
   {
-    nombre: 'Ana Sofía Garza V.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Informática',
+    id: 3,
+    name: 'Luis Fernando Treviño Peña',
+    borrowerType: 'Alumno',
+    institutionalId: '20280199',
+    major: 'Ingeniería Industrial',
+    time: 'Vespertino',
   },
   {
-    nombre: 'Luis Fernando Ramos P.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Gestión Empresarial',
-  },
-  {
-    nombre: 'María José Torres G.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Industrial',
-  },
-  {
-    nombre: 'Téc. Jaime Villarreal C.',
-    tipo: 'Administrativo',
-    carrera: 'Soporte Técnico / TI',
+    id: 5,
+    name: 'Ing. Roberto Hernández Dávila',
+    borrowerType: 'Docente',
+    institutionalId: 'DOC-ISC-014',
+    major: 'Docente - Departamento de Sistemas',
+    time: 'Tiempo Completo',
   },
 ]
 
@@ -145,7 +167,7 @@ function formatDisplayDate(isoDate: string): string {
   return `${d}/${m}/${y}`
 }
 
-function formatCurrentTime12h(date: Date): string {
+function formatTime12h(date: Date): string {
   let hours = date.getHours()
   const minutes = String(date.getMinutes()).padStart(2, '0')
   const ampm = hours >= 12 ? 'PM' : 'AM'
@@ -154,125 +176,92 @@ function formatCurrentTime12h(date: Date): string {
   return `${String(hours).padStart(2, '0')}:${minutes} ${ampm}`
 }
 
+function buildEntryTimestamp(dateIso: string, now: Date): string {
+  const hh = String(now.getHours()).padStart(2, '0')
+  const mm = String(now.getMinutes()).padStart(2, '0')
+  const ss = String(now.getSeconds()).padStart(2, '0')
+  return `${dateIso}T${hh}:${mm}:${ss}`
+}
+
+function normalizeRole(value?: string | null): VisitorRoleType {
+  if (value === 'Alumno' || value === 'Docente' || value === 'Administrativo' || value === 'Otro') {
+    return value
+  }
+  return 'Otro'
+}
+
+function normalizeService(value?: string | null): ServiceType {
+  if (value === 'Física') return 'Presencial'
+  if (
+    value === 'Presencial' ||
+    value === 'Virtual' ||
+    value === 'Reunión' ||
+    value === 'Clase' ||
+    value === 'Mantenimiento' ||
+    value === 'Otra'
+  ) {
+    return value
+  }
+  return 'Presencial'
+}
+
+function normalizeShift(value?: string | null): ShiftType | null {
+  const clean = value?.trim().toLowerCase()
+  if (clean === 'matutino') return 'Matutino'
+  if (clean === 'vespertino') return 'Vespertino'
+  return null
+}
+
+function mapApiVisit(dto: VisitApiDto): VisitRecord {
+  const parsed = new Date(dto.entryDate)
+  const validDate = !Number.isNaN(parsed.getTime())
+  const dateIso = validDate ? toLocalIsoDate(parsed) : dto.entryDate.slice(0, 10)
+  const timeLabel = validDate ? formatTime12h(parsed) : '00:00 AM'
+
+  return {
+    id: dto.id,
+    borrowerId: dto.borrowerId,
+    dateIso,
+    timeLabel,
+    shift: normalizeShift(dto.shift) ?? 'Matutino',
+    nombre: dto.borrowerName,
+    tipo: normalizeRole(dto.borrowerType),
+    carrera: dto.major || 'Comunidad TecNM',
+    servicio: normalizeService(dto.serviceName),
+    nota: dto.notes || undefined,
+  }
+}
+
 const todayIso = toLocalIsoDate(new Date())
-const defaultShift: ShiftType = new Date().getHours() < 15 ? 'Matutino' : 'Vespertino'
 
-const initialVisits: VisitRecord[] = [
-  {
-    id: 1,
-    dateIso: todayIso,
-    timeLabel: '09:01 AM',
-    shift: 'Matutino',
-    nombre: 'Carlos Alberto Mendoza Rivas',
-    tipo: 'Alumno',
-    carrera: 'Ing. Informática',
-    servicio: 'Presencial',
-  },
-  {
-    id: 2,
-    dateIso: todayIso,
-    timeLabel: '09:15 AM',
-    shift: 'Matutino',
-    nombre: 'Ing. Roberto Hernández D.',
-    tipo: 'Docente',
-    carrera: 'Informática / Docente Titular',
-    servicio: 'Clase',
-  },
-  {
-    id: 3,
-    dateIso: todayIso,
-    timeLabel: '09:30 AM',
-    shift: 'Matutino',
-    nombre: 'Ana Sofía Garza V.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Informática',
-    servicio: 'Virtual',
-  },
-  {
-    id: 4,
-    dateIso: todayIso,
-    timeLabel: '10:05 AM',
-    shift: 'Matutino',
-    nombre: 'Luis Fernando Ramos P.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Gestión Empresarial',
-    servicio: 'Reunión',
-  },
-  {
-    id: 5,
-    dateIso: todayIso,
-    timeLabel: '10:45 AM',
-    shift: 'Matutino',
-    nombre: 'María José Torres G.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Industrial',
-    servicio: 'Presencial',
-  },
-  {
-    id: 6,
-    dateIso: todayIso,
-    timeLabel: '11:20 AM',
-    shift: 'Matutino',
-    nombre: 'Téc. Jaime Villarreal C.',
-    tipo: 'Administrativo',
-    carrera: 'Soporte Técnico / TI',
-    servicio: 'Mantenimiento',
-  },
-  {
-    id: 7,
-    dateIso: todayIso,
-    timeLabel: '04:15 PM',
-    shift: 'Vespertino',
-    nombre: 'Diego Alejandro Salinas R.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Mecatrónica',
-    servicio: 'Presencial',
-  },
-  {
-    id: 8,
-    dateIso: todayIso,
-    timeLabel: '05:10 PM',
-    shift: 'Vespertino',
-    nombre: 'Valeria Guadalupe Castillo M.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Gestión Empresarial',
-    servicio: 'Virtual',
-  },
-  {
-    id: 9,
-    dateIso: addDaysIso(todayIso, -1),
-    timeLabel: '09:40 AM',
-    shift: 'Matutino',
-    nombre: 'Luis Fernando Treviño P.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Industrial',
-    servicio: 'Reunión',
-  },
-  {
-    id: 10,
-    dateIso: addDaysIso(todayIso, -2),
-    timeLabel: '05:30 PM',
-    shift: 'Vespertino',
-    nombre: 'Sofía Alejandra Morales L.',
-    tipo: 'Alumno',
-    carrera: 'Ing. Informática',
-    servicio: 'Presencial',
-  },
-]
-
-const visits = ref<VisitRecord[]>(initialVisits.map((item) => ({ ...item })))
-let nextVisitId = visits.value.length + 1
+const visits = ref<VisitRecord[]>([])
+const usingApiData = ref(false)
+const isLoadingVisits = ref(false)
+const isSubmitting = ref(false)
+const deletingVisitId = ref<number | null>(null)
+const apiError = ref('')
+const borrowerValidationError = ref('')
 
 const form = reactive({
   dateIso: todayIso,
-  shift: defaultShift as ShiftType,
+  shift: 'Matutino' as ShiftType,
+  borrowerId: null as number | null,
   visitorInput: '',
   visitorRole: 'Alumno' as VisitorRoleType,
   service: 'Presencial' as ServiceType,
-  note: ''
+  note: '',
 })
 
-// Period filters
+// Autocomplete state for #usuarioSearchInput
+const borrowerSuggestions = ref<AttendanceBorrowerApiDto[]>([])
+const showBorrowerDropdown = ref(false)
+const isSearchingBorrowers = ref(false)
+let borrowerSearchTimer: ReturnType<typeof setTimeout> | null = null
+let borrowerSearchController: AbortController | null = null
+let visitsFetchController: AbortController | null = null
+let dropdownCloseTimer: ReturnType<typeof setTimeout> | null = null
+
+// Period filters (default to current week so recent seeded visits are visible immediately)
 const filterFrom = ref(todayIso)
 const filterTo = ref(todayIso)
 const appliedFrom = ref(todayIso)
@@ -310,89 +299,197 @@ function selectService(serviceName: ServiceType) {
   form.service = serviceName
 }
 
+async function loadVisitsFromApi() {
+  visitsFetchController?.abort()
+  const controller = new AbortController()
+  visitsFetchController = controller
 
-function findMatchingVisitor(query: string): SampleVisitor | undefined {
-  const normalized = query.trim().toLowerCase()
-  if (!normalized) return undefined
-  return SAMPLE_USERS.find(
-    (user) =>
-      user.nombre.toLowerCase() === normalized ||
-      user.nombre.toLowerCase().includes(normalized),
-  )
+  isLoadingVisits.value = true
+  apiError.value = ''
+
+  try {
+    const data = await fetchAttendanceVisits(
+      { from: appliedFrom.value, to: appliedTo.value },
+      controller.signal,
+    )
+    visits.value = data.map(mapApiVisit)
+    usingApiData.value = true
+  } catch (error) {
+    if (axios.isCancel(error) || (error as { name?: string })?.name === 'AbortError') {
+      return
+    }
+    apiError.value = 'No se pudo conectar con el servidor de asistencias.'
+  } finally {
+    if (visitsFetchController === controller) {
+      isLoadingVisits.value = false
+    }
+  }
 }
 
-function handleRegisterVisit() {
-  const rawInput = form.visitorInput.trim()
-  if (!rawInput) return
+async function runBorrowerSearch(term: string) {
+  borrowerSearchController?.abort()
+  const controller = new AbortController()
+  borrowerSearchController = controller
+  isSearchingBorrowers.value = true
 
-  const matched = findMatchingVisitor(rawInput)
+  try {
+    const results = await searchAttendanceBorrowers(term, controller.signal)
+    borrowerSuggestions.value = results
+  } catch (error) {
+    if (axios.isCancel(error) || (error as { name?: string })?.name === 'AbortError') {
+      return
+    }
+    const clean = term.trim().toLowerCase()
+    borrowerSuggestions.value = FALLBACK_BORROWERS.filter(
+      (b) =>
+        !clean ||
+        b.name.toLowerCase().includes(clean) ||
+        (b.institutionalId?.toLowerCase().includes(clean) ?? false),
+    )
+  } finally {
+    if (borrowerSearchController === controller) {
+      isSearchingBorrowers.value = false
+    }
+  }
+}
+
+function handleVisitorInput() {
+  form.borrowerId = null
+  borrowerValidationError.value = ''
+  showBorrowerDropdown.value = true
+
+  if (borrowerSearchTimer !== null) {
+    clearTimeout(borrowerSearchTimer)
+  }
+  borrowerSearchTimer = setTimeout(() => {
+    borrowerSearchTimer = null
+    void runBorrowerSearch(form.visitorInput)
+  }, 180)
+}
+
+function handleVisitorFocus() {
+  if (dropdownCloseTimer !== null) {
+    clearTimeout(dropdownCloseTimer)
+    dropdownCloseTimer = null
+  }
+  showBorrowerDropdown.value = true
+  void runBorrowerSearch(form.visitorInput)
+}
+
+function handleVisitorBlur() {
+  dropdownCloseTimer = setTimeout(() => {
+    showBorrowerDropdown.value = false
+    dropdownCloseTimer = null
+  }, 150)
+}
+
+function selectBorrower(borrower: AttendanceBorrowerApiDto) {
+  form.borrowerId = borrower.id
+  form.visitorInput = borrower.name
+  form.visitorRole = normalizeRole(borrower.borrowerType)
+  const borrowerShift = normalizeShift(borrower.time)
+  if (borrowerShift) {
+    form.shift = borrowerShift
+  }
+  borrowerValidationError.value = ''
+  showBorrowerDropdown.value = false
+}
+
+async function handleRegisterVisit() {
+  if (isSubmitting.value) return
+
+  if (!form.borrowerId) {
+    borrowerValidationError.value =
+      'Selecciona un visitante de la lista desplegable (por nombre o matrícula/clave) antes de registrar.'
+    showBorrowerDropdown.value = true
+    return
+  }
+
   const visitDateIso = form.dateIso || todayIso
-
-  let nombre = matched?.nombre ?? rawInput
-  const tipo = form.visitorRole
-  const carrera =
-    matched?.carrera ??
-    (tipo === 'Docente'
-      ? 'Departamento Académico'
-      : tipo === 'Administrativo'
-        ? 'Personal Administrativo'
-        : tipo === 'Otro'
-          ? 'Visitante Externo'
-          : 'Comunidad TecNM')
-
-  
-
   const now = new Date()
-  const newVisit: VisitRecord = {
-    id: nextVisitId++,
-    dateIso: visitDateIso,
-    timeLabel: formatCurrentTime12h(now),
-    shift: form.shift,
-    nombre,
-    tipo,
-    carrera,
-    servicio: form.service,
-    nota: form.note.trim() || undefined,
-    isNew: true,
+  const entryDate = buildEntryTimestamp(visitDateIso, now)
+  const serviceId = SERVICE_ID_BY_NAME[form.service]
+
+  isSubmitting.value = true
+  borrowerValidationError.value = ''
+  apiError.value = ''
+
+  try {
+    const created = await createAttendanceVisit({
+      borrowerId: form.borrowerId,
+      serviceId,
+      entryDate,
+      shift: form.shift,
+      notes: form.note.trim() || null,
+    })
+
+    const mapped = mapApiVisit(created)
+    mapped.isNew = true
+    setTimeout(() => {
+      mapped.isNew = false
+    }, 1200)
+
+    const rangeAdjusted = visitDateIso < appliedFrom.value || visitDateIso > appliedTo.value
+    if (visitDateIso < appliedFrom.value) {
+      filterFrom.value = visitDateIso
+      appliedFrom.value = visitDateIso
+      activePreset.value = 'custom'
+    }
+    if (visitDateIso > appliedTo.value) {
+      filterTo.value = visitDateIso
+      appliedTo.value = visitDateIso
+      activePreset.value = 'custom'
+    }
+
+    if (rangeAdjusted) {
+      await loadVisitsFromApi()
+    } else {
+      visits.value.unshift(mapped)
+    }
+
+    currentPage.value = 1
+    showToast(
+      'Visita registrada exitosamente',
+      `Registrado: ${mapped.nombre} (${mapped.servicio} - Turno ${mapped.shift})`,
+    )
+
+    form.borrowerId = null
+    form.visitorInput = ''
+    form.note = ''
+  } catch (error) {
+    const serverMsg = axios.isAxiosError(error)
+      ? (error.response?.data as { message?: string } | undefined)?.message
+      : undefined
+    apiError.value = serverMsg || 'No se pudo registrar la visita en el servidor.'
+  } finally {
+    isSubmitting.value = false
   }
-
-  visits.value.unshift(newVisit)
-  setTimeout(() => {
-    newVisit.isNew = false
-  }, 1200)
-
-  // Ensure the active date range includes the registered visit date
-  if (visitDateIso < appliedFrom.value) {
-    filterFrom.value = visitDateIso
-    appliedFrom.value = visitDateIso
-    activePreset.value = 'custom'
-  }
-  if (visitDateIso > appliedTo.value) {
-    filterTo.value = visitDateIso
-    appliedTo.value = visitDateIso
-    activePreset.value = 'custom'
-  }
-
-  currentPage.value = 1
-
-  showToast(
-    'Visita registrada exitosamente',
-    `Registrado: ${nombre} (${form.service} - Turno ${form.shift})`,
-  )
-
-  form.visitorInput = ''
-  form.note = ''
 }
 
-function handleDeleteVisit(visit: VisitRecord) {
+async function handleDeleteVisit(visit: VisitRecord) {
+  if (deletingVisitId.value !== null) return
   if (!window.confirm('¿Desea anular esta entrada del registro de asistencias?')) {
     return
   }
-  visits.value = visits.value.filter((item) => item.id !== visit.id)
-  if (currentPage.value > totalPages.value) {
-    currentPage.value = totalPages.value
+
+  deletingVisitId.value = visit.id
+  apiError.value = ''
+
+  try {
+    await deleteAttendanceVisit(visit.id)
+    visits.value = visits.value.filter((item) => item.id !== visit.id)
+    if (currentPage.value > totalPages.value) {
+      currentPage.value = totalPages.value
+    }
+    showToast('Registro anulado', `Se anuló la visita de ${visit.nombre}.`)
+  } catch (error) {
+    const serverMsg = axios.isAxiosError(error)
+      ? (error.response?.data as { message?: string } | undefined)?.message
+      : undefined
+    apiError.value = serverMsg || 'No se pudo anular el registro en el servidor.'
+  } finally {
+    deletingVisitId.value = null
   }
-  showToast('Registro anulado', `Se anuló la visita de ${visit.nombre}.`)
 }
 
 function applyDateFilter() {
@@ -404,6 +501,7 @@ function applyDateFilter() {
   appliedFrom.value = filterFrom.value || todayIso
   appliedTo.value = filterTo.value || todayIso
   currentPage.value = 1
+  void loadVisitsFromApi()
   showToast(
     'Filtro aplicado',
     `Mostrando visitas del ${formatDisplayDate(appliedFrom.value)} al ${formatDisplayDate(appliedTo.value)}.`,
@@ -426,6 +524,7 @@ function setFilterPreset(preset: 'hoy' | 'semana' | 'mes') {
   appliedFrom.value = filterFrom.value
   appliedTo.value = filterTo.value
   currentPage.value = 1
+  void loadVisitsFromApi()
   showToast(
     'Periodo actualizado',
     `Consulta del ${formatDisplayDate(appliedFrom.value)} al ${formatDisplayDate(appliedTo.value)}.`,
@@ -437,6 +536,9 @@ function onManualDateInput() {
 }
 
 const filteredVisits = computed(() => {
+  if (usingApiData.value) {
+    return visits.value
+  }
   return visits.value.filter((visit) => {
     const afterStart = !appliedFrom.value || visit.dateIso >= appliedFrom.value
     const beforeEnd = !appliedTo.value || visit.dateIso <= appliedTo.value
@@ -501,10 +603,16 @@ function exportToCSV() {
   showToast('Reporte CSV generado', `Se exportaron ${filteredVisits.value.length} visitas del periodo.`)
 }
 
+onMounted(() => {
+  void loadVisitsFromApi()
+})
+
 onBeforeUnmount(() => {
-  if (toastTimer !== null) {
-    clearTimeout(toastTimer)
-  }
+  if (toastTimer !== null) clearTimeout(toastTimer)
+  if (borrowerSearchTimer !== null) clearTimeout(borrowerSearchTimer)
+  if (dropdownCloseTimer !== null) clearTimeout(dropdownCloseTimer)
+  borrowerSearchController?.abort()
+  visitsFetchController?.abort()
 })
 </script>
 
@@ -582,9 +690,28 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <!-- Error Banner -->
+        <div
+          v-if="apiError"
+          class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3"
+          role="alert"
+        >
+          <span class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-[18px]">error</span>
+            <span>{{ apiError }}</span>
+          </span>
+          <button
+            type="button"
+            class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 font-semibold transition-colors"
+            @click="loadVisitsFromApi"
+          >
+            Reintentar
+          </button>
+        </div>
+
         <!-- Top Section: 'Nueva Visita' Registration Form Card -->
-        <section class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden">
-          <div class="bg-primary-container px-space-lg py-space-md flex items-center justify-between text-on-primary">
+        <section class="bg-surface-container-lowest rounded-xl shadow-sm overflow-visible">
+          <div class="bg-primary-container px-space-lg py-space-md flex items-center justify-between text-on-primary rounded-t-xl">
             <div class="flex items-center gap-space-sm">
               <span class="material-symbols-outlined text-[22px]">how_to_reg</span>
               <h3 class="font-headline-sm !text-[18px] text-on-primary tracking-wide font-semibold">
@@ -641,15 +768,25 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <!-- Row 2: Nombre del Visitante -->
+            <!-- Row 2: Nombre del Visitante con Autocompletado -->
             <div class="flex flex-col gap-space-xs">
               <label
-                class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5"
+                class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center justify-between gap-2"
                 for="usuarioSearchInput"
               >
-                <span class="material-symbols-outlined text-primary text-[18px]">person</span>
-                Nombre del Visitante:
+                <span class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-primary text-[18px]">person</span>
+                  Nombre del Visitante:
+                </span>
+                <span
+                  v-if="form.borrowerId"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800"
+                >
+                  <span class="material-symbols-outlined text-[14px]">verified</span>
+                  Visitante verificado (#{{ form.borrowerId }})
+                </span>
               </label>
+
               <div class="relative">
                 <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
                   <span class="material-symbols-outlined text-primary text-[20px]">badge</span>
@@ -658,12 +795,77 @@ onBeforeUnmount(() => {
                   id="usuarioSearchInput"
                   v-model="form.visitorInput"
                   autocomplete="off"
-                  class="w-full !h-11 !min-h-0 !pl-11 !pr-space-md !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary shadow-inner border border-transparent"
-                  placeholder="Ej. Juan Carlos Pérez Morales"
+                  class="w-full !h-11 !min-h-0 !pl-11 !pr-10 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary shadow-inner border border-transparent"
+                  placeholder="Ej. Juan Carlos Pérez Morales o matrícula / clave"
                   required
                   type="text"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  :aria-expanded="showBorrowerDropdown"
+                  aria-controls="borrowerSuggestionsList"
+                  @input="handleVisitorInput"
+                  @focus="handleVisitorFocus"
+                  @blur="handleVisitorBlur"
                 />
+                <span
+                  v-if="isSearchingBorrowers"
+                  class="material-symbols-outlined absolute right-3 top-3 text-primary text-[18px] animate-spin pointer-events-none"
+                >
+                  progress_activity
+                </span>
+
+                <!-- Autocomplete Dropdown -->
+                <ul
+                  v-if="showBorrowerDropdown"
+                  id="borrowerSuggestionsList"
+                  role="listbox"
+                  class="absolute left-0 right-0 top-full mt-1.5 z-40 bg-white rounded-xl shadow-lg border border-outline-variant/60 max-h-64 overflow-y-auto divide-y divide-surface-container-low"
+                >
+                  <li
+                    v-if="borrowerSuggestions.length === 0"
+                    class="px-4 py-3 text-xs text-on-surface-variant"
+                  >
+                    {{ isSearchingBorrowers ? 'Buscando visitantes...' : 'Sin coincidencias en el catálogo de usuarios.' }}
+                  </li>
+                  <li v-for="borrower in borrowerSuggestions" :key="borrower.id" role="option">
+                    <button
+                      type="button"
+                      class="w-full text-left px-4 py-2.5 hover:bg-surface-container-low transition-colors flex items-center justify-between gap-3"
+                      @mousedown.prevent="selectBorrower(borrower)"
+                    >
+                      <div class="flex flex-col min-w-0">
+                        <span class="font-label-lg text-sm text-on-surface font-semibold truncate">
+                          {{ borrower.name }}
+                        </span>
+                        <span class="font-body-sm text-xs text-on-surface-variant truncate">
+                          {{ borrower.major }}
+                          <template v-if="borrower.time"> • {{ borrower.time }}</template>
+                        </span>
+                      </div>
+                      <div class="flex items-center gap-2 shrink-0">
+                        <span
+                          v-if="borrower.institutionalId"
+                          class="font-citation-code text-[11px] font-semibold px-2 py-0.5 rounded bg-surface-container text-primary"
+                        >
+                          {{ borrower.institutionalId }}
+                        </span>
+                        <span class="text-[11px] font-semibold text-on-surface-variant">
+                          {{ borrower.borrowerType }}
+                        </span>
+                      </div>
+                    </button>
+                  </li>
+                </ul>
               </div>
+
+              <p
+                v-if="borrowerValidationError"
+                class="font-body-sm text-xs !text-error !max-w-none mt-0.5 flex items-center gap-1"
+                role="alert"
+              >
+                <span class="material-symbols-outlined text-[15px]">warning</span>
+                <span>{{ borrowerValidationError }}</span>
+              </p>
             </div>
 
             <!-- Row 2.5: Tipo de Visitante -->
@@ -736,15 +938,18 @@ onBeforeUnmount(() => {
                 />
               </div>
             </div>
-    
+
             <!-- Main Action Submit Button -->
             <div>
               <button
-                class="w-full h-12 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm font-semibold shadow-md flex items-center justify-center gap-space-sm transition-all duration-150 transform active:scale-[0.99]"
+                class="w-full h-12 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm font-semibold shadow-md flex items-center justify-center gap-space-sm transition-all duration-150 transform active:scale-[0.99] disabled:opacity-60"
+                :disabled="isSubmitting"
                 type="submit"
               >
-                <span class="material-symbols-outlined text-[22px]">how_to_reg</span>
-                <span>Registrar Visita</span>
+                <span class="material-symbols-outlined text-[22px]">
+                  {{ isSubmitting ? 'progress_activity' : 'how_to_reg' }}
+                </span>
+                <span>{{ isSubmitting ? 'Registrando visita...' : 'Registrar Visita' }}</span>
               </button>
             </div>
           </form>
@@ -895,7 +1100,12 @@ onBeforeUnmount(() => {
                 </tr>
               </thead>
               <tbody class="divide-y divide-surface-container-low font-body-md text-body-md text-on-surface">
-                <tr v-if="paginatedVisits.length === 0">
+                <tr v-if="isLoadingVisits">
+                  <td colspan="6" class="!py-10 !px-space-md text-center text-on-surface-variant text-sm">
+                    Cargando visitas del periodo...
+                  </td>
+                </tr>
+                <tr v-else-if="paginatedVisits.length === 0">
                   <td colspan="6" class="!py-10 !px-space-md text-center text-on-surface-variant text-sm">
                     No hay visitas registradas en el periodo seleccionado.
                   </td>
@@ -926,7 +1136,7 @@ onBeforeUnmount(() => {
                         <span class="material-symbols-outlined text-[14px]">
                           {{ VISITOR_ROLE_META[visit.tipo].icon }}
                         </span>
-                        <span>{{ visit.tipo }}</span>
+                        <span>{{ visit.tipo }} • {{ visit.shift }}</span>
                       </span>
                       <span v-if="visit.nota" class="font-body-sm text-[11px] text-on-surface-variant mt-0.5">
                         {{ visit.nota }}
@@ -951,7 +1161,8 @@ onBeforeUnmount(() => {
                   </td>
                   <td class="!py-3 !px-space-md text-center">
                     <button
-                      class="w-8 h-8 rounded-full hover:bg-error-container text-on-surface-variant hover:text-error inline-flex items-center justify-center transition-colors"
+                      class="w-8 h-8 rounded-full hover:bg-error-container text-on-surface-variant hover:text-error inline-flex items-center justify-center transition-colors disabled:opacity-40"
+                      :disabled="deletingVisitId === visit.id"
                       title="Anular o cancelar registro"
                       aria-label="Anular registro de visita"
                       type="button"

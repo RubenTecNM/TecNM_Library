@@ -7,6 +7,7 @@ public class Visit
     public int LibrarianId { get; set; }
     public int ServiceId { get; set; }
     public DateTime EntryDate { get; set; } = DateTime.UtcNow;
+    public string Shift { get; set; } = "Matutino";
     public string? Notes { get; set; }
 
     public int IdUserCreate { get; set; } = 1;
