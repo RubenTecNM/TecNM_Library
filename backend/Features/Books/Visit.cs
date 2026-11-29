@@ -6,7 +6,7 @@ public class Visit
     public string VisitorName { get; set; } = string.Empty;
     public string VisitorType { get; set; } = "Alumno";
     public string Gender { get; set; } = string.Empty;
-    public string Major { get; set; } = string.Empty;
+    public int? MajorId { get; set; }
     public int LibrarianId { get; set; }
     public int ServiceId { get; set; }
     public DateTime EntryDate { get; set; } = DateTime.UtcNow;
@@ -21,6 +21,7 @@ public class Visit
     public DateTime? DateDelete { get; set; }
     public bool IdStatus { get; set; } = true;
 
+    public Major? Major { get; set; }
     public Borrower? Librarian { get; set; }
     public Service? Service { get; set; }
 }

@@ -257,6 +257,22 @@ CREATE TABLE Service (
 );
 
 -- ----------------------------------------------------------------------------
+-- 11.5. Tabla: Major (Catálogo de Carreras TecNM Campus Monclova)
+-- ----------------------------------------------------------------------------
+CREATE TABLE Major (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    -- Campos de Auditoría Obligatorios
+    idUserCreate INT NOT NULL DEFAULT 1,
+    dateCreate TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    idUserUpdate INT NULL,
+    dateUpdate TIMESTAMP NULL,
+    idUserDelete INT NULL,
+    dateDelete TIMESTAMP NULL,
+    idStatus BIT(1) NOT NULL DEFAULT B'1'
+);
+
+-- ----------------------------------------------------------------------------
 -- 12. Tabla: Visit (Registro de Visitas / Uso de Servicios)
 -- ----------------------------------------------------------------------------
 CREATE TABLE Visit (
@@ -264,7 +280,7 @@ CREATE TABLE Visit (
     visitor_name VARCHAR(150) NOT NULL,
     visitor_type VARCHAR(20) NOT NULL DEFAULT 'Alumno',
     gender VARCHAR(20) NOT NULL,
-    major VARCHAR(100) NOT NULL,
+    major_id INT NULL,
     librarian_id INT NOT NULL,
     service_id INT NOT NULL,
     entryDate TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -279,11 +295,17 @@ CREATE TABLE Visit (
     dateDelete TIMESTAMP NULL,
     idStatus BIT(1) NOT NULL DEFAULT B'1',
     -- Llaves Foráneas y Restricciones
+    CONSTRAINT fk_visit_major FOREIGN KEY (major_id) REFERENCES Major(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_visit_librarian FOREIGN KEY (librarian_id) REFERENCES Borrower(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_visit_service FOREIGN KEY (service_id) REFERENCES Service(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT chk_visit_shift CHECK (shift IN ('Matutino', 'Vespertino')),
     CONSTRAINT chk_visit_visitor_type CHECK (visitor_type IN ('Alumno', 'Docente', 'Administrativo', 'Otro')),
-    CONSTRAINT chk_visit_gender CHECK (gender IN ('Masculino', 'Femenino'))
+    CONSTRAINT chk_visit_gender CHECK (gender IN ('Masculino', 'Femenino')),
+    CONSTRAINT chk_visit_major_by_type CHECK (
+        (visitor_type = 'Alumno' AND major_id IS NOT NULL)
+        OR
+        (visitor_type IN ('Docente', 'Administrativo', 'Otro') AND major_id IS NULL)
+    )
 );
 
 CREATE INDEX idx_visit_service_entry ON Visit (service_id, entryDate);
@@ -573,15 +595,10 @@ INSERT INTO Role (id, name, description, idUserCreate, dateCreate, idStatus) VAL
 SELECT setval('Role_id_seq', (SELECT MAX(id) FROM Role));
 
 -- 9. Prestamistas / Usuarios (Borrower) con correos institucionales '@monclova.tecnm.mx'
---    Incluye Alumnos (con studentid y semester) y Docentes/Administrativos (con employeeid y semester NULL)
+--    Incluye Bibliotecarios reales (Araceli y Oscar) y Alumnos reales de préstamos
 INSERT INTO Borrower (id, name, borrower_type, studentid, employeeid, major, semester, time, gender, phoneNumber, email, role_id, idUserCreate, dateCreate, idStatus) VALUES
-(1, 'Carlos Alberto Mendoza Rivas', 'Alumno', '21280541', NULL, 'Ingeniería en Sistemas Computacionales', '7mo Semestre', 'Matutino', 'Masculino', '8661234567', 'l21280541@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-(2, 'Ana Sofía Garza Villalobos', 'Alumno', '22280312', NULL, 'Ingeniería en Sistemas Computacionales', '5to Semestre', 'Matutino', 'Femenino', '8662345678', 'l22280312@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-(3, 'Luis Fernando Treviño Peña', 'Alumno', '20280199', NULL, 'Ingeniería Industrial', '9no Semestre', 'Vespertino', 'Masculino', '8663456789', 'l20280199@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-(4, 'Valeria Guadalupe Castillo Morales', 'Alumno', '23280820', NULL, 'Ingeniería en Gestión Empresarial', '3er Semestre', 'Matutino', 'Femenino', '8664567890', 'l23280820@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-(5, 'Ing. Roberto Hernández Dávila', 'Docente', NULL, 'DOC-ISC-014', 'Docente - Departamento de Sistemas', NULL, 'Tiempo Completo', 'Masculino', '8665678901', 'roberto.hernandez@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-(6, 'Lic. Martha Elena Vázquez Torres', 'Administrativo', NULL, 'ADM-BIB-003', 'Administrador de Biblioteca', NULL, 'Turno Completo', 'Femenino', '8666789012', 'martha.vazquez@monclova.tecnm.mx', 1, 1, CURRENT_TIMESTAMP, B'1'),
-(7, 'Lic. Jorge Eduardo Morales Cruz', 'Administrativo', NULL, 'BIB-MON-005', 'Bibliotecario - Área de Circulación', NULL, 'Turno Vespertino', 'Masculino', '8667890123', 'jorge.morales@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1');
+(1, 'Araceli', 'Administrativo', NULL, 'BIB-MON-001', 'Bibliotecario - Área de Circulación', NULL, 'Matutino', 'Femenino', NULL, 'araceli.biblioteca@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1'),
+(2, 'Oscar', 'Administrativo', NULL, 'BIB-MON-002', 'Bibliotecario - Área de Circulación', NULL, 'Vespertino', 'Masculino', NULL, 'oscar.biblioteca@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('Borrower_id_seq', (SELECT MAX(id) FROM Borrower));
 INSERT INTO Borrower (name, borrower_type, studentid, employeeid, major, semester, time, gender, phoneNumber, email, role_id, idUserCreate, dateCreate, idStatus) VALUES
 ('Diego Verastegui Carrillo', 'Alumno', 'N24050251', NULL, 'Ingeniería Industrial', NULL, 'Matutino', 'Masculino', '8661470480', 'n24050251@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
@@ -637,12 +654,23 @@ INSERT INTO Service (id, name, description, idUserCreate, dateCreate, idStatus) 
 (6, 'Otra', 'Otro servicio o motivo de visita a biblioteca', 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('Service_id_seq', (SELECT MAX(id) FROM Service));
 
+-- 11.5. Catálogo de Carreras (Major)
+INSERT INTO Major (id, name, idUserCreate, dateCreate, idStatus) VALUES
+(1, 'Ing. Informática', 1, CURRENT_TIMESTAMP, B'1'),
+(2, 'Ing. en Gestión Empresarial', 1, CURRENT_TIMESTAMP, B'1'),
+(3, 'Ing. Mecánica', 1, CURRENT_TIMESTAMP, B'1'),
+(4, 'Ing. Mecatrónica', 1, CURRENT_TIMESTAMP, B'1'),
+(5, 'Ing. en Energías Renovables', 1, CURRENT_TIMESTAMP, B'1'),
+(6, 'Ing. Industrial', 1, CURRENT_TIMESTAMP, B'1'),
+(7, 'Ing. Electrónica', 1, CURRENT_TIMESTAMP, B'1');
+SELECT setval('Major_id_seq', (SELECT MAX(id) FROM Major));
+
 -- 12. Visitas de prueba (Visit)
-INSERT INTO Visit (id, visitor_name, visitor_type, gender, major, librarian_id, service_id, entryDate, shift, notes, idUserCreate, dateCreate, idStatus) VALUES
-(1, 'Carlos Alberto Mendoza Rivas', 'Alumno', 'Masculino', 'Ingeniería en Sistemas Computacionales', 6, 1, CURRENT_TIMESTAMP - INTERVAL '2 days', 'Matutino', 'Consulta de bibliografía para proyecto de Sistemas Operativos', 1, CURRENT_TIMESTAMP, B'1'),
-(2, 'Ana Sofía Garza Villalobos', 'Alumno', 'Femenino', 'Ingeniería en Sistemas Computacionales', 6, 2, CURRENT_TIMESTAMP - INTERVAL '1 day', 'Matutino', 'Acceso a base de datos digital IEEE', 1, CURRENT_TIMESTAMP, B'1'),
-(3, 'Luis Fernando Treviño Peña', 'Alumno', 'Masculino', 'Ingeniería Industrial', 7, 3, CURRENT_TIMESTAMP - INTERVAL '4 hours', 'Vespertino', 'Reunión de equipo para proyecto integrador', 1, CURRENT_TIMESTAMP, B'1'),
-(4, 'Ing. Roberto Hernández Dávila', 'Docente', 'Masculino', 'Docente / Administrativo', 7, 4, CURRENT_TIMESTAMP - INTERVAL '1 hour', 'Matutino', 'Clase de Bases de Datos en sala audiovisual', 1, CURRENT_TIMESTAMP, B'1');
+INSERT INTO Visit (id, visitor_name, visitor_type, gender, major_id, librarian_id, service_id, entryDate, shift, notes, idUserCreate, dateCreate, idStatus) VALUES
+(1, 'Carlos Alberto Mendoza Rivas', 'Alumno', 'Masculino', 1, 1, 1, CURRENT_TIMESTAMP - INTERVAL '2 days', 'Matutino', 'Consulta de bibliografía para proyecto de Sistemas Operativos', 1, CURRENT_TIMESTAMP, B'1'),
+(2, 'Ana Sofía Garza Villalobos', 'Alumno', 'Femenino', 1, 1, 2, CURRENT_TIMESTAMP - INTERVAL '1 day', 'Matutino', 'Acceso a base de datos digital IEEE', 1, CURRENT_TIMESTAMP, B'1'),
+(3, 'Luis Fernando Treviño Peña', 'Alumno', 'Masculino', 6, 2, 3, CURRENT_TIMESTAMP - INTERVAL '4 hours', 'Vespertino', 'Reunión de equipo para proyecto integrador', 1, CURRENT_TIMESTAMP, B'1'),
+(4, 'Ing. Roberto Hernández Dávila', 'Docente', 'Masculino', NULL, 2, 4, CURRENT_TIMESTAMP - INTERVAL '1 hour', 'Matutino', 'Clase de Bases de Datos en sala audiovisual', 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('Visit_id_seq', (SELECT MAX(id) FROM Visit));
 
 -- ============================================================================
@@ -766,10 +794,11 @@ SELECT
     v.visitor_type AS borrower_type,
     v.gender,
     v.shift,
-    v.major,
+    COALESCE(m.name, 'No aplica') AS major,
     s.name AS service_name,
     COUNT(v.id) AS total_visits
 FROM Visit v
+LEFT JOIN Major m ON m.id = v.major_id
 INNER JOIN Service s ON s.id = v.service_id
 WHERE v.idStatus = B'1'
 GROUP BY
@@ -777,7 +806,7 @@ GROUP BY
     v.visitor_type,
     v.gender,
     v.shift,
-    v.major,
+    COALESCE(m.name, 'No aplica'),
     s.name;
 
 -- Vista 2: Detalle de Préstamos Activos y Vencidos con Identificador Institucional Único

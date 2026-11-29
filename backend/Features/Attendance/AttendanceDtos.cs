@@ -1,10 +1,16 @@
 namespace TecNM.Api.Features.Attendance;
 
+public record MajorDto(
+    int Id,
+    string Name
+);
+
 public record VisitDto(
     int Id,
     string VisitorName,
     string VisitorType,
     string Gender,
+    int? MajorId,
     string Major,
     int ServiceId,
     string ServiceName,
@@ -17,7 +23,7 @@ public record CreateVisitRequest(
     string VisitorName,
     string VisitorType,
     string Gender,
-    string Major,
+    int? MajorId,
     int ServiceId,
     DateTime EntryDate,
     string Shift,

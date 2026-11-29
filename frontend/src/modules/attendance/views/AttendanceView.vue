@@ -4,7 +4,9 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   createAttendanceVisit,
   deleteAttendanceVisit,
+  fetchAttendanceMajors,
   fetchAttendanceVisits,
+  type MajorApiDto,
   type VisitApiDto,
 } from '../api/attendanceApi'
 
@@ -116,17 +118,14 @@ const GENDER_OPTIONS: { name: GenderType; icon: string }[] = [
   { name: 'Femenino', icon: 'female' },
 ]
 
-const MAJOR_OPTIONS: string[] = [
-  'Ingeniería en Sistemas Computacionales',
-  'Ingeniería Informática',
-  'Ingeniería Industrial',
-  'Ingeniería en Gestión Empresarial',
-  'Ingeniería Electromecánica',
-  'Ingeniería Electrónica',
-  'Ingeniería Mecánica',
-  'Ingeniería en Energías Renovables',
-  'Docente / Administrativo',
-  'Externo / No aplica',
+const DEFAULT_MAJORS: MajorApiDto[] = [
+  { id: 1, name: 'Ing. Informática' },
+  { id: 2, name: 'Ing. en Gestión Empresarial' },
+  { id: 3, name: 'Ing. Mecánica' },
+  { id: 4, name: 'Ing. Mecatrónica' },
+  { id: 5, name: 'Ing. en Energías Renovables' },
+  { id: 6, name: 'Ing. Industrial' },
+  { id: 7, name: 'Ing. Electrónica' },
 ]
 
 function toLocalIsoDate(date: Date): string {
@@ -228,16 +227,20 @@ const deletingVisitId = ref<number | null>(null)
 const apiError = ref('')
 const borrowerValidationError = ref('')
 
+const majors = ref<MajorApiDto[]>([...DEFAULT_MAJORS])
+
 const form = reactive({
   dateIso: todayIso,
   shift: 'Matutino' as ShiftType,
   visitorInput: '',
   visitorRole: 'Alumno' as VisitorRoleType,
   gender: 'Masculino' as GenderType,
-  major: MAJOR_OPTIONS[0],
+  majorId: 1 as number | null,
   service: 'Presencial' as ServiceType,
   note: '',
 })
+
+const isMajorDisabled = computed(() => form.visitorRole !== 'Alumno')
 
 let visitsFetchController: AbortController | null = null
 
@@ -273,12 +276,24 @@ function showToast(title: string, details: string) {
 
 function selectVisitorRole(roleName: VisitorRoleType) {
   form.visitorRole = roleName
-  if (roleName === 'Docente' || roleName === 'Administrativo') {
-    form.major = 'Docente / Administrativo'
-  } else if (roleName === 'Otro') {
-    form.major = 'Externo / No aplica'
-  } else if (form.major === 'Docente / Administrativo' || form.major === 'Externo / No aplica') {
-    form.major = MAJOR_OPTIONS[0]
+  if (roleName !== 'Alumno') {
+    form.majorId = null
+  } else if (form.majorId === null) {
+    form.majorId = majors.value[0]?.id ?? 1
+  }
+}
+
+async function loadMajorsFromApi() {
+  try {
+    const data = await fetchAttendanceMajors()
+    if (data.length > 0) {
+      majors.value = data
+      if (form.visitorRole === 'Alumno' && !data.some((m) => m.id === form.majorId)) {
+        form.majorId = data[0].id
+      }
+    }
+  } catch {
+    // Mantiene el catálogo local DEFAULT_MAJORS si el servidor no responde aún
   }
 }
 
@@ -341,7 +356,7 @@ async function handleRegisterVisit() {
       visitorName: cleanVisitorName,
       visitorType: form.visitorRole,
       gender: form.gender,
-      major: form.major,
+      majorId: isMajorDisabled.value ? null : form.majorId,
       serviceId,
       entryDate,
       shift: form.shift,
@@ -529,6 +544,7 @@ function exportToCSV() {
 }
 
 onMounted(() => {
+  void loadMajorsFromApi()
   void loadVisitsFromApi()
 })
 
@@ -740,16 +756,18 @@ onBeforeUnmount(() => {
                   for="carreraSelect"
                 >
                   <span class="material-symbols-outlined text-primary text-[18px]">school</span>
-                  Carrera / Área:
+                  Carrera:
                 </label>
                 <div class="relative">
                   <select
                     id="carreraSelect"
-                    v-model="form.major"
-                    class="w-full !h-11 !min-h-0 !pl-space-md !pr-10 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary appearance-none cursor-pointer border border-transparent"
+                    v-model="form.majorId"
+                    :disabled="isMajorDisabled"
+                    class="w-full !h-11 !min-h-0 !pl-space-md !pr-10 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary appearance-none cursor-pointer border border-transparent disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-surface-container"
                   >
-                    <option v-for="majorOption in MAJOR_OPTIONS" :key="majorOption" :value="majorOption">
-                      {{ majorOption }}
+                    <option v-if="isMajorDisabled" :value="null">No aplica</option>
+                    <option v-for="majorOption in majors" :key="majorOption.id" :value="majorOption.id">
+                      {{ majorOption.name }}
                     </option>
                   </select>
                   <span

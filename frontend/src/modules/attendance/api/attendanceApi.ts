@@ -1,10 +1,16 @@
 import { http } from '../../../shared/api/http'
 
+export interface MajorApiDto {
+  id: number
+  name: string
+}
+
 export interface VisitApiDto {
   id: number
   visitorName: string
   visitorType: string
   gender: string
+  majorId: number | null
   major: string
   serviceId: number
   serviceName: string
@@ -17,11 +23,16 @@ export interface CreateVisitPayload {
   visitorName: string
   visitorType: 'Alumno' | 'Docente' | 'Administrativo' | 'Otro'
   gender: 'Masculino' | 'Femenino'
-  major: string
+  majorId: number | null
   serviceId: number
   entryDate: string
   shift: 'Matutino' | 'Vespertino'
   notes: string | null
+}
+
+export async function fetchAttendanceMajors(signal?: AbortSignal): Promise<MajorApiDto[]> {
+  const response = await http.get<MajorApiDto[]>('/attendance/majors', { signal })
+  return Array.isArray(response.data) ? response.data : []
 }
 
 export async function fetchAttendanceVisits(

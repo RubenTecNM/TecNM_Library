@@ -6,6 +6,8 @@ namespace TecNM.Api.Features.Attendance;
 
 public interface IAttendanceService
 {
+    Task<IReadOnlyList<MajorDto>> GetMajorsAsync(CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<VisitDto>> GetVisitsAsync(
         DateOnly? from = null,
         DateOnly? to = null,
@@ -21,6 +23,15 @@ public interface IAttendanceService
 
 public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
 {
+    public async Task<IReadOnlyList<MajorDto>> GetMajorsAsync(CancellationToken cancellationToken = default)
+    {
+        return await db.Majors
+            .AsNoTracking()
+            .OrderBy(m => m.Id)
+            .Select(m => new MajorDto(m.Id, m.Name))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<VisitDto>> GetVisitsAsync(
         DateOnly? from = null,
         DateOnly? to = null,
@@ -28,6 +39,7 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
     {
         var query = db.Visits
             .AsNoTracking()
+            .Include(v => v.Major)
             .Include(v => v.Service)
             .AsQueryable();
 
@@ -79,15 +91,21 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
             return (null, "El género debe ser 'Masculino' o 'Femenino'.", StatusCodes.Status400BadRequest);
         }
 
-        var cleanMajor = req.Major?.Trim();
-        if (string.IsNullOrWhiteSpace(cleanMajor))
+        Major? major = null;
+        if (normalizedType == "Alumno")
         {
-            return (null, "Debes seleccionar una carrera o área.", StatusCodes.Status400BadRequest);
-        }
+            if (req.MajorId is not > 0)
+            {
+                return (null, "Debes seleccionar una carrera para visitantes de tipo Alumno.", StatusCodes.Status400BadRequest);
+            }
 
-        if (cleanMajor.Length > 100)
-        {
-            return (null, "La carrera o área no puede exceder 100 caracteres.", StatusCodes.Status400BadRequest);
+            major = await db.Majors
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.Id == req.MajorId.Value && m.IdStatus, cancellationToken);
+            if (major is null)
+            {
+                return (null, "La carrera seleccionada no existe en el catálogo.", StatusCodes.Status400BadRequest);
+            }
         }
 
         if (req.ServiceId <= 0)
@@ -125,7 +143,7 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
             VisitorName = cleanName,
             VisitorType = normalizedType,
             Gender = normalizedGender,
-            Major = cleanMajor,
+            MajorId = major?.Id,
             LibrarianId = librarianId.Value,
             ServiceId = service.Id,
             EntryDate = entryDate,
@@ -139,6 +157,7 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
         db.Visits.Add(visit);
         await db.SaveChangesAsync(cancellationToken);
 
+        visit.Major = major;
         visit.Service = service;
         return (MapToDto(visit), null, StatusCodes.Status201Created);
     }
@@ -231,7 +250,8 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
             visit.VisitorName,
             visit.VisitorType,
             visit.Gender,
-            visit.Major,
+            visit.MajorId,
+            visit.Major?.Name ?? "No aplica",
             visit.ServiceId,
             visit.Service?.Name ?? "Presencial",
             visit.EntryDate,

@@ -36,6 +36,8 @@
 | **24** | 2026-11-29 | *pendiente* | Backend | Corrección de mapeo `timestamp without time zone` en Npgsql/EF Core para `Visit.entryDate` |
 | **25** | 2026-11-29 | *pendiente* | Back + Front | Bloqueo de fecha al día actual en **Registro de Asistencia** (UI solo lectura + hora local del servidor) |
 | **26** | 2026-11-29 | *pendiente* | BD + Back + Front | **`Visit` independiente de `Borrower`**: columnas propias (`visitor_name`, `visitor_type`, `gender`, `major`) y formulario actualizado en **Registro de Asistencia** |
+| **27** | 2026-11-29 | *pendiente* | Base de Datos | Limpieza de semillas en `Borrower` (eliminados IDs 1–7 de prueba; agregados bibliotecarios reales `Araceli` y `Oscar`) |
+| **28** | 2026-11-29 | *pendiente* | BD + Back + Front | Catálogo normalizado **`Major`** (7 carreras), `Visit.major_id`, `GET /api/attendance/majors` y combo bloqueado para Docente/Administrativo/Otro |
 
 ---
 
@@ -625,6 +627,36 @@ Quien entra a la biblioteca como visita no necesariamente solicita préstamo de 
 - **Frontend (`attendanceApi.ts`, `AttendanceView.vue`):**
   - Se eliminó el autocompletado de `Borrower` en **Nombre del Visitante** (ahora es campo libre).
   - Se agregaron en **Nueva Visita** los controles **Carrera / Área** (`#carreraSelect`) y **Género** (`Masculino` / `Femenino`), además de incluir **Género** en la exportación CSV.
+- **Verificación:** `dotnet build` y `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
+---
+
+## Entrada 27 — Limpieza de `Borrower` (bibliotecarios reales `Araceli` y `Oscar`)
+
+**Fecha:** 2026-11-29  
+**Alcance:** Base de Datos (`database.sql`).
+
+### Qué se modificó
+- **`database.sql`:**
+  - Se eliminaron los 7 registros de prueba (`Borrower` IDs 1–7) y se reemplazaron por los 2 bibliotecarios reales presentes en `Loan`: **Araceli** (`id = 1`, `BIB-MON-001`, `role_id = 2`, Matutino) y **Oscar** (`id = 2`, `BIB-MON-002`, `role_id = 2`, Vespertino), conservando a los 15 alumnos reales.
+  - Se actualizaron las referencias `librarian_id` en los `INSERT` semilla de `Visit` (`6`/`7` → `1`/`2`) para mantener integridad referencial.
+
+---
+
+## Entrada 28 — Entidad `Major` normalizada y combo condicional en **Registro de Asistencia**
+
+**Fecha:** 2026-11-29  
+**Alcance:** Base de Datos (`database.sql`), Backend (`Major.cs`, `Visit.cs`, `TecNMDbContext.cs`, `AttendanceDtos.cs`, `AttendanceService.cs`, `AttendanceController.cs`) y Frontend (`attendanceApi.ts`, `AttendanceView.vue`).
+
+### Qué se modificó
+- **`database.sql`:**
+  - Se creó la tabla catálogo `Major` (3FN) con auditoría y las 7 carreras oficiales: *Ing. Informática*, *Ing. en Gestión Empresarial*, *Ing. Mecánica*, *Ing. Mecatrónica*, *Ing. en Energías Renovables*, *Ing. Industrial* e *Ing. Electrónica*.
+  - En `Visit` se reemplazó `major VARCHAR(100)` por `major_id INT NULL` con `fk_visit_major` y `chk_visit_major_by_type` (`Alumno` requiere `major_id`; `Docente`/`Administrativo`/`Otro` llevan `major_id IS NULL`).
+  - Se actualizaron las semillas de `Visit` y `vw_attendance_summary_by_type` (`LEFT JOIN Major`).
+- **Backend:**
+  - Nueva entidad `Major.cs`, `Visit.MajorId` anulable, mapeo en `TecNMDbContext.cs`, endpoint `GET /api/attendance/majors` y validación por tipo en `AttendanceService.CreateVisitAsync`.
+- **Frontend (`attendanceApi.ts`, `AttendanceView.vue`):**
+  - El combo `#carreraSelect` carga las 7 carreras desde `/api/attendance/majors` y se deshabilita (`disabled`, mostrando `No aplica` y enviando `majorId: null`) al seleccionar **Docente**, **Administrativo** u **Otro**.
 - **Verificación:** `dotnet build` y `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
 

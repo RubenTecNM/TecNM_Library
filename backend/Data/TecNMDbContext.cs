@@ -17,6 +17,7 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
     public DbSet<BookAuthor> BookAuthors => Set<BookAuthor>();
     public DbSet<BookTopic> BookTopics => Set<BookTopic>();
     public DbSet<Service> Services => Set<Service>();
+    public DbSet<Major> Majors => Set<Major>();
     public DbSet<Visit> Visits => Set<Visit>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -206,6 +207,18 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             ConfigureAuditFields(entity);
         });
 
+        // Major
+        modelBuilder.Entity<Major>(entity =>
+        {
+            entity.ToTable("major");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            entity.HasIndex(e => e.Name).IsUnique();
+            ConfigureAuditFields(entity);
+            entity.HasQueryFilter(e => e.IdStatus);
+        });
+
         // Visit
         modelBuilder.Entity<Visit>(entity =>
         {
@@ -215,12 +228,17 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.Property(e => e.VisitorName).HasColumnName("visitor_name").HasMaxLength(150).IsRequired();
             entity.Property(e => e.VisitorType).HasColumnName("visitor_type").HasMaxLength(20).HasDefaultValue("Alumno").IsRequired();
             entity.Property(e => e.Gender).HasColumnName("gender").HasMaxLength(20).IsRequired();
-            entity.Property(e => e.Major).HasColumnName("major").HasMaxLength(100).IsRequired();
+            entity.Property(e => e.MajorId).HasColumnName("major_id");
             entity.Property(e => e.LibrarianId).HasColumnName("librarian_id");
             entity.Property(e => e.ServiceId).HasColumnName("service_id");
             entity.Property(e => e.EntryDate).HasColumnName("entrydate").HasColumnType("timestamp without time zone");
             entity.Property(e => e.Shift).HasColumnName("shift").HasMaxLength(20).HasDefaultValue("Matutino").IsRequired();
             entity.Property(e => e.Notes).HasColumnName("notes");
+
+            entity.HasOne(e => e.Major)
+                  .WithMany(m => m.Visits)
+                  .HasForeignKey(e => e.MajorId)
+                  .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(e => e.Librarian)
                   .WithMany()

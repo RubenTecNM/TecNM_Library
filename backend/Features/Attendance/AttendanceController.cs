@@ -7,6 +7,14 @@ namespace TecNM.Api.Features.Attendance;
 [Route("api/[controller]")]
 public sealed class AttendanceController(IAttendanceService attendanceService) : ControllerBase
 {
+    [HttpGet("majors")]
+    public async Task<ActionResult<IReadOnlyList<MajorDto>>> GetMajors(
+        CancellationToken cancellationToken = default)
+    {
+        var majors = await attendanceService.GetMajorsAsync(cancellationToken);
+        return Ok(majors);
+    }
+
     [HttpGet("visits")]
     public async Task<ActionResult<IReadOnlyList<VisitDto>>> GetVisits(
         [FromQuery] DateOnly? from = null,
