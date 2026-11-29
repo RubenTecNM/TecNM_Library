@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TecNM.Api.Data;
+using TecNM.Api.Features.Books;
+using TecNM.Api.Features.Circulation;
 
 const string FrontendCors = "Frontend";
 
@@ -24,7 +26,7 @@ if (allowedOrigins is null || allowedOrigins.Length == 0)
 {
     if (builder.Environment.IsDevelopment())
     {
-        allowedOrigins = ["https://localhost:5173", "http://localhost:5173"];
+        allowedOrigins = ["https://localhost:6050", "http://localhost:6050"];
     }
     else
     {
@@ -47,6 +49,9 @@ foreach (var origin in allowedOrigins)
 
 builder.Services.AddControllers();
 builder.Services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddScoped<IBookService, BookService>();
+builder.Services.AddScoped<ICirculationService, CirculationService>();
+builder.Services.AddScoped<IBooksService, BooksService>();
 builder.Services.AddCors(options => options.AddPolicy(FrontendCors, policy =>
     policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
 

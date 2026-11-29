@@ -83,10 +83,13 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
-            entity.Property(e => e.StudentId).HasColumnName("studentid").HasMaxLength(30).IsRequired();
+            entity.Property(e => e.BorrowerType).HasColumnName("borrower_type").HasMaxLength(20).HasDefaultValue("Alumno").IsRequired();
+            entity.Property(e => e.StudentId).HasColumnName("studentid").HasMaxLength(30);
+            entity.Property(e => e.EmployeeId).HasColumnName("employeeid").HasMaxLength(30);
+            entity.Property(e => e.InstitutionalId).HasColumnName("institutional_id").HasMaxLength(30).ValueGeneratedOnAddOrUpdate();
             entity.Property(e => e.Major).HasColumnName("major").HasMaxLength(100).IsRequired();
             entity.Property(e => e.Semester).HasColumnName("semester").HasMaxLength(20);
-            entity.Property(e => e.Time).HasColumnName("time").HasMaxLength(50).IsRequired();
+            entity.Property(e => e.Time).HasColumnName("time").HasMaxLength(50);
             entity.Property(e => e.Gender).HasColumnName("gender").HasMaxLength(20).IsRequired();
             entity.Property(e => e.PhoneNumber).HasColumnName("phonenumber").HasMaxLength(25);
             entity.Property(e => e.Email).HasColumnName("email").HasMaxLength(150).IsRequired();
@@ -134,9 +137,9 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.BookId).HasColumnName("book_id");
             entity.Property(e => e.BorrowerId).HasColumnName("borrower_id");
-            entity.Property(e => e.StartDate).HasColumnName("startdate");
-            entity.Property(e => e.DueDate).HasColumnName("duedate");
-            entity.Property(e => e.ReturnDate).HasColumnName("returndate");
+            entity.Property(e => e.StartDate).HasColumnName("startdate").HasColumnType("date");
+            entity.Property(e => e.DueDate).HasColumnName("duedate").HasColumnType("date");
+            entity.Property(e => e.ReturnDate).HasColumnName("returndate").HasColumnType("date");
             entity.Property(e => e.Responsible).HasColumnName("responsible").HasMaxLength(150).IsRequired();
 
             entity.HasOne(e => e.Book)
@@ -210,14 +213,20 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.BorrowerId).HasColumnName("borrower_id");
+            entity.Property(e => e.LibrarianId).HasColumnName("librarian_id");
             entity.Property(e => e.ServiceId).HasColumnName("service_id");
             entity.Property(e => e.EntryDate).HasColumnName("entrydate");
-            entity.Property(e => e.ExitDate).HasColumnName("exitdate");
             entity.Property(e => e.Notes).HasColumnName("notes");
 
             entity.HasOne(e => e.Borrower)
                   .WithMany(b => b.Visits)
-                  .HasForeignKey(e => e.BorrowerId);
+                  .HasForeignKey(e => e.BorrowerId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(e => e.Librarian)
+                  .WithMany()
+                  .HasForeignKey(e => e.LibrarianId)
+                  .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(e => e.Service)
                   .WithMany(s => s.Visits)
