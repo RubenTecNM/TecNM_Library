@@ -269,9 +269,7 @@ const form = reactive({
   visitorInput: '',
   visitorRole: 'Alumno' as VisitorRoleType,
   service: 'Presencial' as ServiceType,
-  note: '',
-  isGroup: false,
-  groupCount: 1,
+  note: ''
 })
 
 // Period filters
@@ -312,15 +310,6 @@ function selectService(serviceName: ServiceType) {
   form.service = serviceName
 }
 
-function handleGroupToggle() {
-  if (form.isGroup) {
-    if (form.groupCount <= 1) {
-      form.groupCount = 5
-    }
-  } else {
-    form.groupCount = 1
-  }
-}
 
 function findMatchingVisitor(query: string): SampleVisitor | undefined {
   const normalized = query.trim().toLowerCase()
@@ -351,10 +340,7 @@ function handleRegisterVisit() {
           ? 'Visitante Externo'
           : 'Comunidad TecNM')
 
-  const safeGroupCount = Math.min(60, Math.max(1, Number(form.groupCount) || 1))
-  if (form.isGroup && safeGroupCount > 1) {
-    nombre = `${nombre} (Grupo: +${safeGroupCount} pers.)`
-  }
+  
 
   const now = new Date()
   const newVisit: VisitRecord = {
@@ -396,8 +382,6 @@ function handleRegisterVisit() {
 
   form.visitorInput = ''
   form.note = ''
-  form.isGroup = false
-  form.groupCount = 1
 }
 
 function handleDeleteVisit(visit: VisitRecord) {
@@ -752,36 +736,7 @@ onBeforeUnmount(() => {
                 />
               </div>
             </div>
-
-            <!-- Row 5: Registrar grupo & Cantidad -->
-            <div class="flex flex-wrap items-center gap-space-md pt-1 pb-1">
-              <label class="flex items-center gap-space-sm cursor-pointer select-none">
-                <input
-                  id="registrarGrupoCheck"
-                  v-model="form.isGroup"
-                  class="!w-5 !h-5 !min-h-0 !p-0 rounded text-primary focus:ring-primary focus:ring-offset-0 bg-surface-container cursor-pointer accent-[#002351]"
-                  type="checkbox"
-                  @change="handleGroupToggle"
-                />
-                <span class="font-label-lg text-label-lg text-on-surface font-medium">Registrar grupo</span>
-              </label>
-
-              <div class="flex items-center gap-space-xs">
-                <label class="font-body-md text-body-md text-on-surface-variant" for="cantidadGrupoInput">
-                  Cantidad:
-                </label>
-                <input
-                  id="cantidadGrupoInput"
-                  v-model.number="form.groupCount"
-                  class="!w-20 !h-10 !min-h-0 !px-space-sm !py-0 text-center !rounded-lg bg-surface-container-low text-on-surface font-label-lg !text-[14px] focus:outline-none focus:ring-2 focus:ring-primary shadow-inner border border-transparent disabled:opacity-50 disabled:cursor-not-allowed"
-                  :disabled="!form.isGroup"
-                  max="60"
-                  min="1"
-                  type="number"
-                />
-              </div>
-            </div>
-
+    
             <!-- Main Action Submit Button -->
             <div>
               <button

@@ -31,6 +31,7 @@
 | **19** | 2026-11-27 | *pendiente* | BD + Backend | Cambio de `startDate`, `dueDate` y `returnDate` en `Loan` de `TIMESTAMP` a `DATE` (solo fecha) |
 | **20** | 2026-11-27 | *pendiente* | BD | Alineación del catálogo `Service` en `database.sql` con los 6 servicios de `AttendanceView.vue` |
 | **21** | 2026-11-27 | *pendiente* | BD | Soporte para `borrower_type = 'Otro'` en restricciones `CHECK` de `Borrower` (`database.sql`) |
+| **22** | 2026-11-28 | *pendiente* | Frontend | Eliminación de la opción **Registrar grupo** y campo **Cantidad** en **Registro de Asistencia** |
 
 ---
 
@@ -522,6 +523,18 @@ Cumple **3FN** sin crear una tabla redundante de responsables ni guardar nombres
 - **`database.sql` (`CREATE TABLE Borrower`):**
   - `chk_borrower_type`: se agregó `'Otro'` → `IN ('Alumno', 'Docente', 'Administrativo', 'Otro')`.
   - `chk_borrower_identifier_by_type`: se agregó la rama `(borrower_type = 'Otro' AND studentid IS NULL AND semester IS NULL)` para permitir visitantes externos con o sin clave `employeeid` (sin exigir matrícula de alumno ni semestre).
+
+---
+
+## Entrada 22 — Eliminación de *Registrar grupo* y *Cantidad* en **Registro de Asistencia**
+
+**Fecha:** 2026-11-28  
+**Alcance:** Frontend (`frontend/src/modules/attendance/views/AttendanceView.vue`).
+
+### Qué se modificó
+- **`frontend/src/modules/attendance/views/AttendanceView.vue`:**
+  - Se eliminaron el checkbox **Registrar grupo** (`registrarGrupoCheck`), el campo numérico **Cantidad** (`cantidadGrupoInput`), las propiedades reactivas `isGroup` / `groupCount` y `handleGroupToggle` del formulario *Nueva Visita*, dejando el registro enfocado en visitas individuales.
+
 
 
 
