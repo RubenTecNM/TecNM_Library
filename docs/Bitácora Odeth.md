@@ -33,6 +33,7 @@
 | **21** | 2026-11-27 | *pendiente* | BD | Soporte para `borrower_type = 'Otro'` en restricciones `CHECK` de `Borrower` (`database.sql`) |
 | **22** | 2026-11-28 | *pendiente* | Frontend | Eliminación de la opción **Registrar grupo** y campo **Cantidad** en **Registro de Asistencia** |
 | **23** | 2026-11-29 | *pendiente* | BD + Back + Front | **Registro de Asistencia completo**: `Visit.shift` en BD/EF Core, API `/api/attendance/*` y autocompletado real en Vue |
+| **24** | 2026-11-29 | *pendiente* | Backend | Corrección de mapeo `timestamp without time zone` en Npgsql/EF Core para `Visit.entryDate` |
 
 ---
 
@@ -573,6 +574,21 @@ Cumple **3FN** sin crear una tabla redundante de responsables ni guardar nombres
 ```powershell
 docker compose down -v && docker compose up -d --build
 ```
+
+---
+
+## Entrada 24 — Corrección de compatibilidad `TIMESTAMP` en Npgsql/EF Core
+
+**Fecha:** 2026-11-29  
+**Alcance:** Backend (`backend/Program.cs`, `backend/Data/TecNMDbContext.cs`).
+
+### Causa del error
+En PostgreSQL todas las columnas `TIMESTAMP` (`Visit.entryDate`, `dateCreate`, `dateUpdate`, `dateDelete`) son `timestamp without time zone`, pero Npgsql EF Core 10 mapea `DateTime` por defecto a `timestamp with time zone` y rechazaba parámetros `DateTimeKind.Unspecified` en `GET /api/attendance/visits`, provocando HTTP 500 y el mensaje *"No se pudo conectar con el servidor de asistencias"*.
+
+### Qué se corrigió
+- **`backend/Data/TecNMDbContext.cs`:** se mapeó `Visit.EntryDate` explícitamente con `.HasColumnType("timestamp without time zone")`.
+- **`backend/Program.cs`:** se activó `AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true)` para mantener compatibilidad uniforme entre `TIMESTAMP` de PostgreSQL y `DateTime` en todos los módulos (`Books`, `Circulation`, `Attendance`).
+
 
 
 

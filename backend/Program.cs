@@ -6,6 +6,8 @@ using TecNM.Api.Features.Circulation;
 
 const string FrontendCors = "Frontend";
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
 LoadDotEnv();
 
 var builder = WebApplication.CreateBuilder(args);

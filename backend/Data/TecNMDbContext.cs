@@ -215,7 +215,7 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.Property(e => e.BorrowerId).HasColumnName("borrower_id");
             entity.Property(e => e.LibrarianId).HasColumnName("librarian_id");
             entity.Property(e => e.ServiceId).HasColumnName("service_id");
-            entity.Property(e => e.EntryDate).HasColumnName("entrydate");
+            entity.Property(e => e.EntryDate).HasColumnName("entrydate").HasColumnType("timestamp without time zone");
             entity.Property(e => e.Shift).HasColumnName("shift").HasMaxLength(20).HasDefaultValue("Matutino").IsRequired();
             entity.Property(e => e.Notes).HasColumnName("notes");
 
