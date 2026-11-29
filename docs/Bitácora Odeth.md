@@ -34,6 +34,7 @@
 | **22** | 2026-11-28 | *pendiente* | Frontend | Eliminación de la opción **Registrar grupo** y campo **Cantidad** en **Registro de Asistencia** |
 | **23** | 2026-11-29 | *pendiente* | BD + Back + Front | **Registro de Asistencia completo**: `Visit.shift` en BD/EF Core, API `/api/attendance/*` y autocompletado real en Vue |
 | **24** | 2026-11-29 | *pendiente* | Backend | Corrección de mapeo `timestamp without time zone` en Npgsql/EF Core para `Visit.entryDate` |
+| **25** | 2026-11-29 | *pendiente* | Back + Front | Bloqueo de fecha al día actual en **Registro de Asistencia** (UI solo lectura + hora local del servidor) |
 
 ---
 
@@ -588,6 +589,20 @@ En PostgreSQL todas las columnas `TIMESTAMP` (`Visit.entryDate`, `dateCreate`, `
 ### Qué se corrigió
 - **`backend/Data/TecNMDbContext.cs`:** se mapeó `Visit.EntryDate` explícitamente con `.HasColumnType("timestamp without time zone")`.
 - **`backend/Program.cs`:** se activó `AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true)` para mantener compatibilidad uniforme entre `TIMESTAMP` de PostgreSQL y `DateTime` en todos los módulos (`Books`, `Circulation`, `Attendance`).
+
+---
+
+## Entrada 25 — Bloqueo de fecha al día actual en **Registro de Asistencia**
+
+**Fecha:** 2026-11-29  
+**Alcance:** Backend (`backend/Features/Attendance/AttendanceService.cs`) y Frontend (`frontend/src/modules/attendance/views/AttendanceView.vue`).
+
+### Qué se modificó
+- **`frontend/src/modules/attendance/views/AttendanceView.vue`:**
+  - `#fechaInput` quedó bloqueado (`readonly`, `min/max` a hoy y estilo deshabilitado) para impedir seleccionar fechas pasadas o futuras al registrar una visita (los filtros del historial siguen siendo libres).
+- **`backend/Features/Attendance/AttendanceService.cs`:**
+  - En `CreateVisitAsync` se ignora cualquier fecha enviada por el cliente y se asigna siempre la fecha y hora actual del servidor convertida a zona horaria local de Monclova (`America/Monterrey` / `Central Standard Time (Mexico)` mediante `GetCampusLocalNowUnspecified()`), evitando desfase UTC dentro de Docker.
+
 
 
 

@@ -405,9 +405,10 @@ async function handleRegisterVisit() {
     return
   }
 
-  const visitDateIso = form.dateIso || todayIso
   const now = new Date()
-  const entryDate = buildEntryTimestamp(visitDateIso, now)
+  const currentTodayIso = toLocalIsoDate(now)
+  form.dateIso = currentTodayIso
+  const entryDate = buildEntryTimestamp(currentTodayIso, now)
   const serviceId = SERVICE_ID_BY_NAME[form.service]
 
   isSubmitting.value = true
@@ -429,15 +430,15 @@ async function handleRegisterVisit() {
       mapped.isNew = false
     }, 1200)
 
-    const rangeAdjusted = visitDateIso < appliedFrom.value || visitDateIso > appliedTo.value
-    if (visitDateIso < appliedFrom.value) {
-      filterFrom.value = visitDateIso
-      appliedFrom.value = visitDateIso
+    const rangeAdjusted = currentTodayIso < appliedFrom.value || currentTodayIso > appliedTo.value
+    if (currentTodayIso < appliedFrom.value) {
+      filterFrom.value = currentTodayIso
+      appliedFrom.value = currentTodayIso
       activePreset.value = 'custom'
     }
-    if (visitDateIso > appliedTo.value) {
-      filterTo.value = visitDateIso
-      appliedTo.value = visitDateIso
+    if (currentTodayIso > appliedTo.value) {
+      filterTo.value = currentTodayIso
+      appliedTo.value = currentTodayIso
       activePreset.value = 'custom'
     }
 
@@ -735,7 +736,12 @@ onBeforeUnmount(() => {
                   <input
                     id="fechaInput"
                     v-model="form.dateIso"
-                    class="w-full !h-11 !min-h-0 !px-space-md !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary shadow-inner border border-transparent"
+                    :min="todayIso"
+                    :max="todayIso"
+                    readonly
+                    tabindex="-1"
+                    class="w-full !h-11 !min-h-0 !px-space-md !py-0 !rounded-lg bg-slate-100 text-slate-600 font-body-md !text-[14px] cursor-not-allowed select-none border border-slate-200 pointer-events-none"
+                    title="La fecha se asigna automáticamente al día actual"
                     required
                     type="date"
                   />

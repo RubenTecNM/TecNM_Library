@@ -124,11 +124,9 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
             return (null, "No se encontró un bibliotecario o administrador activo para registrar la visita.", StatusCodes.Status400BadRequest);
         }
 
-        // PostgreSQL Visit.entryDate is TIMESTAMP (without time zone); Npgsql requires Unspecified kind.
-        var entryDate = req.EntryDate == default
-            ? DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified)
-            : DateTime.SpecifyKind(req.EntryDate, DateTimeKind.Unspecified);
-
+        // Siempre usar la fecha y hora actual del servidor en zona horaria local (Monclova)
+        // para impedir fechas pasadas o futuras manipuladas desde el cliente.
+        var entryDate = GetCampusLocalNowUnspecified();
         var nowUnspecified = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
 
         var visit = new Visit
@@ -189,6 +187,20 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
             .FirstOrDefaultAsync(cancellationToken);
 
         return staffId;
+    }
+
+    private static DateTime GetCampusLocalNowUnspecified()
+    {
+        try
+        {
+            var tz = TimeZoneInfo.FindSystemTimeZoneById(
+                OperatingSystem.IsWindows() ? "Central Standard Time (Mexico)" : "America/Monterrey");
+            return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz), DateTimeKind.Unspecified);
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return DateTime.SpecifyKind(DateTime.UtcNow.AddHours(-6), DateTimeKind.Unspecified);
+        }
     }
 
     private static string? NormalizeShift(string? shift)
