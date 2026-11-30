@@ -2,6 +2,8 @@
 
 # 📚 TecNM Library — Sistema de Gestión Bibliotecaria
 
+<img src="docs/assets/library-banner.jpg" alt="Banner ilustrado Biblioteca TecNM Campus Monclova" width="100%" />
+
 **Tecnológico Nacional de México • Campus Monclova**
 
 Sistema web institucional para el control integral del acervo bibliográfico, circulación de préstamos, registro diario de asistencias y analítica ejecutiva en tiempo real.
