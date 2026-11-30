@@ -276,7 +276,7 @@ TecNM_Library/
 
 ### Equipo de Desarrollo
 - **Rosalinda Cedillo Osornio**
-- - **Odeth Ayellén Peña Gómez**
+- **Odeth Ayellén Peña Gómez**
 
 ### Licencia
 Proyecto desarrollado con fines **académicos e institucionales** para el **Tecnológico Nacional de México — Campus Monclova**.
