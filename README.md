@@ -278,7 +278,7 @@ TecNM_Library/
 
 ### Equipo de Desarrollo
 - **Odeth Ayellén Peña Gómez**
-- **Rositapro** *(Colaboradora del módulo de Circulación / Inventario)*
+- **Rosalinda Cedillo Osornio** 
 
 ### Licencia
 Proyecto desarrollado con fines **académicos e institucionales** para el **Tecnológico Nacional de México — Campus Monclova**.
