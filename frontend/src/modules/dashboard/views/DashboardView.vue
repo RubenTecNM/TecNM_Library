@@ -1,204 +1,113 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import axios from 'axios'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import {
+  fetchDashboardSummary,
+  type DashboardPeriodKey,
+  type DashboardSummaryDto,
+} from '../api/dashboardApi'
 
-type PeriodKey = 'Hoy' | 'Semanal' | 'Mensual' | 'Ciclo'
-
-interface WeeklyBarDay {
-  label: string
-  morning: number
-  afternoon: number
-  isPeak?: boolean
-}
-
-interface CareerUsage {
-  name: string
-  percent: number
-  loans: number
-  color: string
-}
-
-interface TopBook {
-  rank: number
-  title: string
-  author: string
-  loans: number
-  dewey: string
-}
-
-interface PeriodSnapshot {
-  visitsLabel: string
-  totalAcervo: number
-  visits: number
-  activeLoans: number
-  returnRate: string
-  returnBadge: string
-  peakText: string
-  menCount: number
-  womenCount: number
-  weeklyBars: WeeklyBarDay[]
-  careers: CareerUsage[]
-  topBooks: TopBook[]
-}
-
-const PERIOD_OPTIONS: PeriodKey[] = ['Hoy', 'Semanal', 'Mensual', 'Ciclo']
+const PERIOD_OPTIONS: DashboardPeriodKey[] = ['Hoy', 'Semanal', 'Mensual', 'Ciclo']
 const DONUT_CIRCUMFERENCE = 2 * Math.PI * 45 // ~282.74
 
-const SNAPSHOTS: Record<PeriodKey, PeriodSnapshot> = {
-  Hoy: {
-    visitsLabel: 'Visitas de Hoy',
-    totalAcervo: 5240,
-    visits: 164,
-    activeLoans: 85,
-    returnRate: '99.1%',
-    returnBadge: 'Óptimo',
-    peakText: 'Hoy 11:30 hrs (54 alumnos)',
-    menCount: 90,
-    womenCount: 74,
-    weeklyBars: [
-      { label: 'Lun', morning: 92, afternoon: 28 },
-      { label: 'Mar', morning: 112, afternoon: 36 },
-      { label: 'Mié (Pico)', morning: 144, afternoon: 43, isPeak: true },
-      { label: 'Jue', morning: 108, afternoon: 34 },
-      { label: 'Vie', morning: 84, afternoon: 22 },
-    ],
-    careers: [
-      { name: 'Ing. Gestión Empresarial', percent: 34, loans: 9, color: '#1b396a' },
-      { name: 'Ing. Industrial', percent: 25, loans: 7, color: '#1b396a' },
-      { name: 'Ing. Mecatrónica', percent: 15, loans: 4, color: '#1b396a' },
-      { name: 'Ing. Informática / Sistemas', percent: 12, loans: 3, color: '#1b396a' },
-      { name: 'Ing. Electrónica', percent: 6, loans: 2, color: '#435e91' },
-      { name: 'Ing. Mecánica', percent: 5, loans: 1, color: '#435e91' },
-      { name: 'Ing. Energías Renovables', percent: 3, loans: 1, color: '#c5a059' },
-    ],
-    topBooks: [
-      { rank: 1, title: 'Cálculo Diferencial e Integral', author: 'James Stewart', loans: 8, dewey: '515.33' },
-      { rank: 2, title: 'Ingeniería de Control Moderna', author: 'Katsuhiko Ogata', loans: 6, dewey: '629.8' },
-      { rank: 3, title: 'Administración: Una Perspectiva Global', author: 'H. Koontz', loans: 5, dewey: '658' },
-      { rank: 4, title: 'Circuitos Microelectrónicos', author: 'Sedra & Smith', loans: 4, dewey: '621.381' },
-      { rank: 5, title: 'Física Universitaria Vol. 1', author: 'Sears & Zemansky', loans: 3, dewey: '530' },
-    ],
-  },
-  Semanal: {
-    visitsLabel: 'Visitas de la Semana',
-    totalAcervo: 5240,
-    visits: 580,
-    activeLoans: 85,
-    returnRate: '98.8%',
-    returnBadge: 'Excelente',
-    peakText: 'Miércoles 11:30 hrs (187 alumnos)',
-    menCount: 318,
-    womenCount: 262,
-    weeklyBars: [
-      { label: 'Lun', morning: 95, afternoon: 28 },
-      { label: 'Mar', morning: 128, afternoon: 44 },
-      { label: 'Mié (Pico)', morning: 148, afternoon: 49, isPeak: true },
-      { label: 'Jue', morning: 114, afternoon: 36 },
-      { label: 'Vie', morning: 86, afternoon: 23 },
-    ],
-    careers: [
-      { name: 'Ing. Gestión Empresarial', percent: 31, loans: 19, color: '#1b396a' },
-      { name: 'Ing. Industrial', percent: 27, loans: 16, color: '#1b396a' },
-      { name: 'Ing. Mecatrónica', percent: 17, loans: 10, color: '#1b396a' },
-      { name: 'Ing. Informática / Sistemas', percent: 11, loans: 7, color: '#1b396a' },
-      { name: 'Ing. Electrónica', percent: 6, loans: 4, color: '#435e91' },
-      { name: 'Ing. Mecánica', percent: 5, loans: 3, color: '#435e91' },
-      { name: 'Ing. Energías Renovables', percent: 3, loans: 2, color: '#c5a059' },
-    ],
-    topBooks: [
-      { rank: 1, title: 'Cálculo Diferencial e Integral', author: 'James Stewart', loans: 18, dewey: '515.33' },
-      { rank: 2, title: 'Ingeniería de Control Moderna', author: 'Katsuhiko Ogata', loans: 15, dewey: '629.8' },
-      { rank: 3, title: 'Administración: Una Perspectiva Global', author: 'H. Koontz', loans: 12, dewey: '658' },
-      { rank: 4, title: 'Circuitos Microelectrónicos', author: 'Sedra & Smith', loans: 10, dewey: '621.381' },
-      { rank: 5, title: 'Física Universitaria Vol. 1', author: 'Sears & Zemansky', loans: 9, dewey: '530' },
-    ],
-  },
-  Mensual: {
-    visitsLabel: 'Visitas del Mes',
-    totalAcervo: 5240,
-    visits: 1180,
-    activeLoans: 85,
-    returnRate: '98.1%',
-    returnBadge: 'Excelente',
-    peakText: 'Miércoles 11:30 hrs (174 alumnos)',
-    menCount: 642,
-    womenCount: 538,
-    weeklyBars: [
-      { label: 'Lun', morning: 90, afternoon: 26 },
-      { label: 'Mar', morning: 120, afternoon: 40 },
-      { label: 'Mié (Pico)', morning: 145, afternoon: 46, isPeak: true },
-      { label: 'Jue', morning: 110, afternoon: 34 },
-      { label: 'Vie', morning: 82, afternoon: 21 },
-    ],
-    careers: [
-      { name: 'Ing. Gestión Empresarial', percent: 33, loans: 24, color: '#1b396a' },
-      { name: 'Ing. Industrial', percent: 25, loans: 18, color: '#1b396a' },
-      { name: 'Ing. Mecatrónica', percent: 16, loans: 12, color: '#1b396a' },
-      { name: 'Ing. Informática / Sistemas', percent: 12, loans: 9, color: '#1b396a' },
-      { name: 'Ing. Electrónica', percent: 6, loans: 4, color: '#435e91' },
-      { name: 'Ing. Mecánica', percent: 5, loans: 4, color: '#435e91' },
-      { name: 'Ing. Energías Renovables', percent: 3, loans: 2, color: '#c5a059' },
-    ],
-    topBooks: [
-      { rank: 1, title: 'Cálculo Diferencial e Integral', author: 'James Stewart', loans: 34, dewey: '515.33' },
-      { rank: 2, title: 'Ingeniería de Control Moderna', author: 'Katsuhiko Ogata', loans: 28, dewey: '629.8' },
-      { rank: 3, title: 'Administración: Una Perspectiva Global', author: 'H. Koontz', loans: 23, dewey: '658' },
-      { rank: 4, title: 'Circuitos Microelectrónicos', author: 'Sedra & Smith', loans: 19, dewey: '621.381' },
-      { rank: 5, title: 'Física Universitaria Vol. 1', author: 'Sears & Zemansky', loans: 17, dewey: '530' },
-    ],
-  },
-  Ciclo: {
-    visitsLabel: 'Visitas del Mes',
-    totalAcervo: 5240,
-    visits: 1420,
-    activeLoans: 85,
-    returnRate: '98.4%',
-    returnBadge: 'Excelente',
-    peakText: 'Miércoles 11:30 hrs (187 alumnos)',
-    menCount: 767,
-    womenCount: 653,
-    weeklyBars: [
-      { label: 'Lun', morning: 95, afternoon: 28 },
-      { label: 'Mar', morning: 129, afternoon: 44 },
-      { label: 'Mié (Pico)', morning: 169, afternoon: 49, isPeak: true },
-      { label: 'Jue', morning: 114, afternoon: 36 },
-      { label: 'Vie', morning: 86, afternoon: 23 },
-    ],
-    careers: [
-      { name: 'Ing. Gestión Empresarial', percent: 32, loans: 27, color: '#1b396a' },
-      { name: 'Ing. Industrial', percent: 26, loans: 22, color: '#1b396a' },
-      { name: 'Ing. Mecatrónica', percent: 16, loans: 14, color: '#1b396a' },
-      { name: 'Ing. Informática / Sistemas', percent: 12, loans: 10, color: '#1b396a' },
-      { name: 'Ing. Electrónica', percent: 6, loans: 5, color: '#435e91' },
-      { name: 'Ing. Mecánica', percent: 5, loans: 4, color: '#435e91' },
-      { name: 'Ing. Energías Renovables', percent: 3, loans: 3, color: '#c5a059' },
-    ],
-    topBooks: [
-      { rank: 1, title: 'Cálculo Diferencial e Integral', author: 'James Stewart', loans: 42, dewey: '515.33' },
-      { rank: 2, title: 'Ingeniería de Control Moderna', author: 'Katsuhiko Ogata', loans: 35, dewey: '629.8' },
-      { rank: 3, title: 'Administración: Una Perspectiva Global', author: 'H. Koontz', loans: 29, dewey: '658' },
-      { rank: 4, title: 'Circuitos Microelectrónicos', author: 'Sedra & Smith', loans: 24, dewey: '621.381' },
-      { rank: 5, title: 'Física Universitaria Vol. 1', author: 'Sears & Zemansky', loans: 21, dewey: '530' },
-    ],
-  },
+const EMPTY_SUMMARY: DashboardSummaryDto = {
+  period: 'Ciclo',
+  visitsLabel: 'Visitas del Ciclo',
+  totalAcervo: 0,
+  visits: 0,
+  activeLoans: 0,
+  returnRate: 'N/A',
+  returnBadge: 'Sin datos',
+  peakText: 'Sin visitas registradas en el periodo',
+  menCount: 0,
+  womenCount: 0,
+  weeklyBars: [
+    { label: 'Lun', morning: 0, afternoon: 0, isPeak: false },
+    { label: 'Mar', morning: 0, afternoon: 0, isPeak: false },
+    { label: 'Mié', morning: 0, afternoon: 0, isPeak: false },
+    { label: 'Jue', morning: 0, afternoon: 0, isPeak: false },
+    { label: 'Vie', morning: 0, afternoon: 0, isPeak: false },
+  ],
+  careers: [],
+  topBooks: [],
 }
 
 const router = useRouter()
-const selectedPeriod = ref<PeriodKey>('Ciclo')
+const selectedPeriod = ref<DashboardPeriodKey>('Ciclo')
+const snapshot = ref<DashboardSummaryDto>({ ...EMPTY_SUMMARY })
+const isLoading = ref(false)
+const apiError = ref('')
 const feedbackMessage = ref('')
+let dashboardController: AbortController | null = null
 
-const snapshot = computed(() => SNAPSHOTS[selectedPeriod.value])
+async function loadDashboard() {
+  dashboardController?.abort()
+  const controller = new AbortController()
+  dashboardController = controller
+
+  isLoading.value = true
+  apiError.value = ''
+
+  try {
+    snapshot.value = await fetchDashboardSummary(selectedPeriod.value, controller.signal)
+  } catch (error) {
+    if (axios.isCancel(error) || (error as { name?: string })?.name === 'AbortError') {
+      return
+    }
+    apiError.value = 'No se pudo cargar la información del dashboard desde el servidor.'
+  } finally {
+    if (dashboardController === controller) {
+      isLoading.value = false
+    }
+  }
+}
+
+watch(selectedPeriod, () => {
+  void loadDashboard()
+})
+
+onMounted(() => {
+  void loadDashboard()
+})
+
+onBeforeUnmount(() => {
+  dashboardController?.abort()
+})
+
+const yAxisScale = computed(() => {
+  const highest = snapshot.value.weeklyBars.reduce(
+    (max, day) => Math.max(max, day.morning, day.afternoon),
+    0,
+  )
+  const step = highest <= 3 ? 1 : highest <= 15 ? 5 : highest <= 30 ? 10 : Math.ceil(highest / 3 / 10) * 10
+  const maxVal = Math.max(3, step * 3)
+  return {
+    maxVal,
+    ticks: [
+      { value: maxVal, y: 20 },
+      { value: Math.round((maxVal * 2) / 3), y: 60 },
+      { value: Math.round(maxVal / 3), y: 100 },
+      { value: 0, y: 140 },
+    ],
+  }
+})
 
 const barGeometry = computed(() => {
-  const maxVal = 170
-  const maxBarHeight = 135
+  const days = snapshot.value.weeklyBars
+  const maxVal = yAxisScale.value.maxVal
+  const maxBarHeight = 120
   const baseline = 140
-  return snapshot.value.weeklyBars.map((day, idx) => {
-    const morningH = Math.max(8, Math.round((day.morning / maxVal) * maxBarHeight))
-    const afternoonH = Math.max(8, Math.round((day.afternoon / maxVal) * maxBarHeight))
+  const usableWidth = 440
+  const slotWidth = usableWidth / Math.max(1, days.length)
+
+  return days.map((day, idx) => {
+    const morningH = day.morning > 0 ? Math.max(6, Math.round((day.morning / maxVal) * maxBarHeight)) : 0
+    const afternoonH = day.afternoon > 0 ? Math.max(6, Math.round((day.afternoon / maxVal) * maxBarHeight)) : 0
+    const x = Math.round(45 + idx * slotWidth + (slotWidth - 72) / 2)
     return {
       ...day,
-      x: 55 + idx * 90,
+      x,
       morningH,
       morningY: baseline - morningH,
       afternoonH,
@@ -210,9 +119,22 @@ const barGeometry = computed(() => {
 const genderDistribution = computed(() => {
   const men = snapshot.value.menCount
   const women = snapshot.value.womenCount
-  const total = Math.max(1, men + women)
-  const menRatio = men / total
-  const womenRatio = women / total
+  const rawTotal = men + women
+  if (rawTotal === 0) {
+    return {
+      total: 0,
+      men: 0,
+      women: 0,
+      menPct: 0,
+      womenPct: 0,
+      menOffset: DONUT_CIRCUMFERENCE,
+      womenOffset: DONUT_CIRCUMFERENCE,
+      womenTransform: 'rotate(0 60 60)',
+    }
+  }
+
+  const menRatio = men / rawTotal
+  const womenRatio = women / rawTotal
   const menPct = Math.round(menRatio * 100)
   const womenPct = 100 - menPct
   const menOffset = Number((DONUT_CIRCUMFERENCE * (1 - menRatio)).toFixed(1))
@@ -220,7 +142,7 @@ const genderDistribution = computed(() => {
   const womenAngle = Number((menRatio * 360).toFixed(1))
 
   return {
-    total: men + women,
+    total: rawTotal,
     men,
     women,
     menPct,
@@ -242,8 +164,8 @@ function exportReport() {
     `Préstamos Activos,${s.activeLoans}`,
     `Tasa de Devolución,${s.returnRate}`,
     '',
-    'Carrera,Porcentaje,Préstamos',
-    ...s.careers.map((c) => `"${c.name}",${c.percent}%,${c.loans}`),
+    'Carrera,Porcentaje,Préstamos,Visitas',
+    ...s.careers.map((c) => `"${c.name}",${c.percent}%,${c.loans},${c.visits}`),
     '',
     'Top Libros,Autor,Préstamos,Dewey',
     ...s.topBooks.map((b) => `"${b.title}","${b.author}",${b.loans},"${b.dewey}"`),
@@ -303,9 +225,6 @@ function goToDemographicDetail() {
             <h2 class="font-headline-lg !text-[24px] sm:!text-[28px] font-bold text-primary tracking-tight">
               Dashboard General
             </h2>
-            <p class="font-body-md text-body-md !text-on-surface-variant !max-w-none">
-              Resumen ejecutivo de acervo, circulación y afluencia semestral (Ago - Dic 2026).
-            </p>
           </div>
 
           <!-- Controles de Periodo y Acción -->
@@ -317,6 +236,7 @@ function goToDemographicDetail() {
                 type="button"
                 role="tab"
                 :aria-selected="selectedPeriod === period"
+                :disabled="isLoading"
                 :class="[
                   'px-3.5 py-1.5 rounded-lg font-label-md text-label-md transition-all',
                   selectedPeriod === period
@@ -339,6 +259,25 @@ function goToDemographicDetail() {
           </div>
         </section>
 
+        <!-- Error Banner -->
+        <div
+          v-if="apiError"
+          class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3"
+          role="alert"
+        >
+          <span class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-[18px]">error</span>
+            <span>{{ apiError }}</span>
+          </span>
+          <button
+            type="button"
+            class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 font-semibold transition-colors"
+            @click="loadDashboard"
+          >
+            Reintentar
+          </button>
+        </div>
+
         <!-- Feedback Banner -->
         <div
           v-if="feedbackMessage"
@@ -360,7 +299,7 @@ function goToDemographicDetail() {
         </div>
 
         <!-- Fila Superior: 4 KPIs Ejecutivos -->
-        <section class="dashboard-kpi-grid">
+        <section class="dashboard-kpi-grid" :class="{ 'opacity-70 transition-opacity': isLoading }">
           <!-- KPI 1: Acervo -->
           <div class="flex flex-col justify-between p-5 rounded-2xl bg-surface-container-lowest shadow-sm border border-surface-container-high/60 hover:shadow-md transition-shadow">
             <div class="flex flex-col gap-1 w-full">
@@ -408,7 +347,7 @@ function goToDemographicDetail() {
               </div>
               <div class="text-center py-3">
                 <span class="font-display-hero text-[36px] xl:text-[40px] font-bold text-primary tracking-tight leading-none">
-                  {{ snapshot.activeLoans }}
+                  {{ snapshot.activeLoans.toLocaleString('es-MX') }}
                 </span>
               </div>
             </div>
@@ -465,14 +404,20 @@ function goToDemographicDetail() {
 
               <div class="w-full flex flex-col justify-end pt-4 pb-2">
                 <svg class="w-full h-44 overflow-visible" viewBox="0 0 500 160" role="img" aria-label="Gráfica de barras de afluencia semanal por turno">
-                  <line stroke="#eff4ff" stroke-dasharray="3 3" stroke-width="1" x1="40" x2="490" y1="20" y2="20" />
-                  <text fill="#747780" font-size="11" text-anchor="end" x="32" y="24">150</text>
-                  <line stroke="#eff4ff" stroke-dasharray="3 3" stroke-width="1" x1="40" x2="490" y1="60" y2="60" />
-                  <text fill="#747780" font-size="11" text-anchor="end" x="32" y="64">100</text>
-                  <line stroke="#eff4ff" stroke-dasharray="3 3" stroke-width="1" x1="40" x2="490" y1="100" y2="100" />
-                  <text fill="#747780" font-size="11" text-anchor="end" x="32" y="104">50</text>
-                  <line stroke="#c4c6d0" stroke-width="1" x1="40" x2="490" y1="140" y2="140" />
-                  <text fill="#747780" font-size="11" text-anchor="end" x="32" y="143">0</text>
+                  <template v-for="tick in yAxisScale.ticks" :key="tick.y">
+                    <line
+                      :stroke="tick.value === 0 ? '#c4c6d0' : '#eff4ff'"
+                      :stroke-dasharray="tick.value === 0 ? undefined : '3 3'"
+                      stroke-width="1"
+                      x1="40"
+                      x2="490"
+                      :y1="tick.y"
+                      :y2="tick.y"
+                    />
+                    <text fill="#747780" font-size="11" text-anchor="end" x="32" :y="tick.y + 4">
+                      {{ tick.value }}
+                    </text>
+                  </template>
 
                   <g v-for="day in barGeometry" :key="day.label" :transform="`translate(${day.x}, 0)`">
                     <rect
@@ -486,6 +431,7 @@ function goToDemographicDetail() {
                       y="5"
                     />
                     <rect
+                      v-if="day.morningH > 0"
                       fill="#1b396a"
                       :height="day.morningH"
                       rx="4"
@@ -496,6 +442,7 @@ function goToDemographicDetail() {
                       <title>{{ day.label }} • Matutino: {{ day.morning }}</title>
                     </rect>
                     <rect
+                      v-if="day.afternoonH > 0"
                       fill="#c5a059"
                       :height="day.afternoonH"
                       rx="4"
@@ -539,17 +486,22 @@ function goToDemographicDetail() {
                   </span>
                 </div>
                 <span class="font-label-sm text-label-sm font-semibold text-primary bg-surface-container-low px-2.5 py-0.5 rounded-md shrink-0">
-                  7 Ingenierías
+                  {{ snapshot.careers.length }} Ingenierías
                 </span>
               </div>
 
-              <div class="flex flex-col gap-2.5 pt-1">
+              <div v-if="snapshot.careers.length === 0" class="py-8 text-center text-sm text-on-surface-variant">
+                Sin carreras registradas en el catálogo.
+              </div>
+              <div v-else class="flex flex-col gap-2.5 pt-1">
                 <div v-for="career in snapshot.careers" :key="career.name" class="flex flex-col gap-1">
                   <div class="flex justify-between gap-2 font-label-sm text-label-sm">
                     <span class="text-primary font-medium truncate">{{ career.name }}</span>
                     <span class="text-on-surface-variant shrink-0">
                       {{ career.percent }}%
-                      <span class="text-outline text-[10px]">({{ career.loans }} préstamos)</span>
+                      <span class="text-outline text-[10px]">
+                        ({{ career.loans }} prést. • {{ career.visits }} vis.)
+                      </span>
                     </span>
                   </div>
                   <div class="w-full h-2 rounded-full bg-surface-container-low overflow-hidden">
@@ -575,7 +527,7 @@ function goToDemographicDetail() {
                     Top 5 Libros Más Solicitados
                   </span>
                   <span class="font-label-sm text-label-sm text-on-surface-variant">
-                    Títulos con mayor circulación del semestre
+                    Títulos con mayor circulación del periodo
                   </span>
                 </div>
                 <span class="font-label-sm text-label-sm font-semibold text-secondary bg-surface-container-low px-2.5 py-0.5 rounded-md shrink-0">
@@ -583,7 +535,10 @@ function goToDemographicDetail() {
                 </span>
               </div>
 
-              <div class="flex flex-col divide-y divide-surface-container-low">
+              <div v-if="snapshot.topBooks.length === 0" class="py-10 text-center text-sm text-on-surface-variant">
+                Sin préstamos registrados en este periodo.
+              </div>
+              <div v-else class="flex flex-col divide-y divide-surface-container-low">
                 <div
                   v-for="book in snapshot.topBooks"
                   :key="book.rank"
@@ -612,7 +567,9 @@ function goToDemographicDetail() {
                   <div class="flex flex-col items-end shrink-0">
                     <span class="font-label-md text-label-md font-bold text-primary">
                       {{ book.loans }}
-                      <span class="text-on-surface-variant font-normal text-label-sm">préstamos</span>
+                      <span class="text-on-surface-variant font-normal text-label-sm">
+                        {{ book.loans === 1 ? 'préstamo' : 'préstamos' }}
+                      </span>
                     </span>
                     <span class="font-label-sm text-label-sm text-outline">Dewey {{ book.dewey }}</span>
                   </div>
@@ -631,7 +588,7 @@ function goToDemographicDetail() {
                       Distribución de Usuarios por Género
                     </span>
                     <span class="font-label-sm text-label-sm text-on-surface-variant">
-                      Proporción de estudiantes registrados en sala
+                      Proporción de visitantes registrados en sala
                     </span>
                   </div>
                   <span class="font-label-sm text-label-sm font-semibold text-secondary bg-surface-container-low px-2.5 py-0.5 rounded-md shrink-0">
@@ -644,6 +601,7 @@ function goToDemographicDetail() {
                     <svg class="w-36 h-36 -rotate-90" viewBox="0 0 120 120" role="img" aria-label="Distribución de usuarios por género">
                       <circle cx="60" cy="60" fill="transparent" r="45" stroke="#eff4ff" stroke-width="16" />
                       <circle
+                        v-if="genderDistribution.men > 0"
                         cx="60"
                         cy="60"
                         fill="transparent"
@@ -654,6 +612,7 @@ function goToDemographicDetail() {
                         stroke-width="16"
                       />
                       <circle
+                        v-if="genderDistribution.women > 0"
                         cx="60"
                         cy="60"
                         fill="transparent"
@@ -706,7 +665,9 @@ function goToDemographicDetail() {
               <div class="pt-3 flex items-center justify-between gap-2 border-t border-surface-container-low">
                 <div class="flex items-center gap-1.5 text-on-surface-variant font-body-sm text-body-sm">
                   <span class="material-symbols-outlined text-[16px] text-secondary">insights</span>
-                  <span>Relación equilibrada de comunidad estudiantil</span>
+                  <span>
+                    {{ genderDistribution.total > 0 ? 'Datos en vivo desde Registro de Asistencia' : 'Sin visitas en este periodo' }}
+                  </span>
                 </div>
                 <button
                   type="button"

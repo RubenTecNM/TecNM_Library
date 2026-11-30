@@ -38,6 +38,7 @@
 | **26** | 2026-11-29 | *pendiente* | BD + Back + Front | **`Visit` independiente de `Borrower`**: columnas propias (`visitor_name`, `visitor_type`, `gender`, `major`) y formulario actualizado en **Registro de Asistencia** |
 | **27** | 2026-11-29 | *pendiente* | Base de Datos | Limpieza de semillas en `Borrower` (eliminados IDs 1–7 de prueba; agregados bibliotecarios reales `Araceli` y `Oscar`) |
 | **28** | 2026-11-29 | *pendiente* | BD + Back + Front | Catálogo normalizado **`Major`** (7 carreras), `Visit.major_id`, `GET /api/attendance/majors` y combo bloqueado para Docente/Administrativo/Otro |
+| **29** | 2026-11-29 | *pendiente* | Back + Front + Docs | **Dashboard General en vivo**: API RESTful documentada `GET /api/dashboard`, conexión real en `DashboardView.vue` y eliminación del subtítulo semestral |
 
 ---
 
@@ -657,6 +658,24 @@ Quien entra a la biblioteca como visita no necesariamente solicita préstamo de 
   - Nueva entidad `Major.cs`, `Visit.MajorId` anulable, mapeo en `TecNMDbContext.cs`, endpoint `GET /api/attendance/majors` y validación por tipo en `AttendanceService.CreateVisitAsync`.
 - **Frontend (`attendanceApi.ts`, `AttendanceView.vue`):**
   - El combo `#carreraSelect` carga las 7 carreras desde `/api/attendance/majors` y se deshabilita (`disabled`, mostrando `No aplica` y enviando `majorId: null`) al seleccionar **Docente**, **Administrativo** u **Otro**.
+- **Verificación:** `dotnet build` y `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
+---
+
+## Entrada 29 — Dashboard General conectado a PostgreSQL mediante API RESTful (`/api/dashboard`)
+
+**Fecha:** 2026-11-29  
+**Alcance:** Backend (`backend/Features/Dashboard/*`, `Program.cs`), Frontend (`dashboardApi.ts`, `DashboardView.vue`) y Documentación (`docs/API_Dashboard.md`).
+
+### Qué se creó y modificó
+- **Backend (.NET 10 / EF Core):**
+  - Nuevos archivos `DashboardDtos.cs`, `DashboardService.cs` (`IDashboardService` registrado en `Program.cs`) y `DashboardController.cs` con comentarios XML completos y atributos `[ProducesResponseType]`.
+  - Endpoint `GET /api/dashboard?period=Hoy|Semanal|Mensual|Ciclo` que consolida en una sola petición RESTful: Total Acervo (`Book`), Visitas del periodo (`Visit`), Préstamos Activos y Tasa de Devolución (`Loan`), Afluencia Semanal por Turno (`Matutino`/`Vespertino` + pico real), Préstamos y Consulta por Carrera (`Major` + `Loan` + `Visit`), Top 5 libros más solicitados y Distribución por Género.
+- **Documentación RESTful (`docs/API_Dashboard.md`):**
+  - Especificación de endpoint, parámetros query, ejemplos `curl`, códigos de respuesta (`200`, `400`), esquema completo de `DashboardSummaryDto` y justificación técnica frente a los endpoints operativos existentes.
+- **Frontend (`dashboardApi.ts`, `DashboardView.vue`):**
+  - Se eliminó el texto *"Resumen ejecutivo de acervo, circulación y afluencia semestral (Ago - Dic 2026)."*.
+  - Se reemplazaron los datos estáticos (`SNAPSHOTS`) por llamadas reales a `GET /api/dashboard?period=...` con `AbortController`, escala dinámica en el eje Y de la gráfica semanal, estados vacíos limpios y exportación CSV con datos reales.
 - **Verificación:** `dotnet build` y `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
 

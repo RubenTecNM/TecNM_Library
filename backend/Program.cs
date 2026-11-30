@@ -3,6 +3,7 @@ using TecNM.Api.Data;
 using TecNM.Api.Features.Attendance;
 using TecNM.Api.Features.Books;
 using TecNM.Api.Features.Circulation;
+using TecNM.Api.Features.Dashboard;
 
 const string FrontendCors = "Frontend";
 
@@ -56,6 +57,7 @@ builder.Services.AddScoped<IBookService, BookService>();
 builder.Services.AddScoped<ICirculationService, CirculationService>();
 builder.Services.AddScoped<IBooksService, BooksService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
+builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddCors(options => options.AddPolicy(FrontendCors, policy =>
     policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
 
