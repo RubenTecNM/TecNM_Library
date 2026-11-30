@@ -1,75 +1,282 @@
-# TecNM Campus Monclova — Plantilla base de proyectos
+<div align="center">
 
-Base agnóstica para aplicaciones web y microservicios institucionales. Incluye arquitectura modular, backend .NET 10 con EF Core/PostgreSQL, frontend Vue 3/TypeScript y componentes visuales TecNM.
+# 📚 TecNM Library — Sistema de Gestión Bibliotecaria
 
-Cada proyecto define su dominio, datos e integraciones. El template incluye una página pública de inicio, componentes reutilizables y un health check del backend.
+**Tecnológico Nacional de México • Campus Monclova**
 
-## Arranque con Docker
+Sistema web institucional para el control integral del acervo bibliográfico, circulación de préstamos, registro diario de asistencias y analítica ejecutiva en tiempo real.
 
-Requisitos: Docker con Compose, Python 3 y OpenSSL. No requiere Node ni .NET en el host.
+[![Vue 3](https://img.shields.io/badge/Vue-3.5-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17.4-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
+[![Nginx](https://img.shields.io/badge/Nginx-Reverse_Proxy-009639?style=for-the-badge&logo=nginx&logoColor=white)](https://nginx.org/)
 
-```bash
-bash scripts/setup-dev.sh
+</div>
+
+---
+
+## ✨ Características Principales
+
+| Módulo | Funcionalidades Clave |
+| :--- | :--- |
+| **📊 Dashboard General** | Indicadores en tiempo real desde PostgreSQL (`Hoy`, `Semanal`, `Mensual`, `Ciclo`): Total de Acervo, Visitas del periodo, Préstamos Activos, Tasa de Devolución, Afluencia Semanal por Turno, Demanda por Carrera (`Major`), Top 5 Libros más solicitados, Distribución por Género y exportación a CSV. |
+| **📖 Inventario y Acervo** | Catálogo real de ejemplares con búsqueda reactiva en tiempo real (multi-término e insensible a mayúsculas y acentos en español) por título, autor, clasificación Dewey, Cutter, folio, estante y tema; ficha técnica detallada, alta de ejemplares y métricas globales del acervo. |
+| **🔄 Circulación y Préstamos** | Registro de préstamos y devoluciones con fechas de inicio/vencimiento (`DATE`), alertas de estatus (*En Tiempo*, *Vence Hoy*, *Vencido*, *Devuelto*) y padrón institucional validado de prestamistas (`Borrower`). |
+| **🪪 Registro de Asistencias** | Control diario de entradas independiente del módulo de préstamos: fecha bloqueada al día actual con sello de hora local de Monclova desde el servidor, catálogo normalizado de 7 carreras (`Major`) que se deshabilita automáticamente para *Docente*, *Administrativo* y *Otro*, filtros por rango, paginación, anulación con borrado lógico y exportación CSV. |
+| **🛡️ Auditoría y Seguridad** | Base de datos en **3FN** con campos de auditoría obligatorios, borrado lógico (`idStatus BIT(1)`), tabla particionada `AuditLog` con triggers automáticos, credenciales estrictamente mediante `.env` y autenticación delegada a `TecNM_LoginControl`. |
+
+---
+
+## 🛠️ Stack Tecnológico
+
+| Capa | Tecnologías |
+| :--- | :--- |
+| **Frontend** | Vue 3 (Composition API + `<script setup>`), TypeScript, Vite 7, Tailwind CSS, Vue Router, Axios |
+| **Backend** | C# / .NET 10 Web API (RESTful), Entity Framework Core 10, Npgsql, Arquitectura por Features (Thin Controllers + Services) |
+| **Base de Datos** | PostgreSQL 17.4 — Normalización 3FN, vistas analíticas (`vw_*`), particionamiento declarativo (`AuditLog`) y triggers PL/pgSQL |
+| **Infraestructura** | Docker & Docker Compose, Nginx sobre Debian 13 (proxy inverso + SPA), red interna aislada para BD y volumen persistente `postgres_data` |
+
+---
+
+## 🏗️ Arquitectura y Diagramas
+
+### 1. Arquitectura de Contenedores y Flujo RESTful
+
+> El frontend **nunca** accede directamente a la base de datos. Toda operación fluye vía HTTP/JSON a través de Nginx hacia la API RESTful en .NET 10.
+
+```mermaid
+flowchart LR
+    User["👤 Usuario / Bibliotecario<br/>Navegador Web"]
+    Nginx["🌐 Nginx Proxy + SPA<br/>localhost:6050"]
+    Front["⚡ Vue 3 + TypeScript<br/>(Dashboard, Inventario,<br/>Préstamos, Asistencias)"]
+    Api["⚙️ Backend .NET 10 API<br/>localhost:6060/api/*"]
+    Db[("🐘 PostgreSQL 17.4<br/>db:5432 (Red Interna)")]
+    Vol[("💾 Volumen Persistente<br/>postgres_data")]
+    Auth["🔐 TecNM_LoginControl<br/>Autenticación Institucional"]
+
+    User -->|HTTP| Nginx
+    Nginx -->|Sirve SPA| Front
+    Nginx -->|Proxy /api/*| Api
+    Front -->|Axios REST JSON| Nginx
+    Api -->|EF Core 10 / Npgsql| Db
+    Db --- Vol
+    Api -.->|Identidad / Sesión| Auth
 ```
 
-| Servicio | Acceso predeterminado |
-| --- | --- |
-| `tecnm-template-frontend` | https://localhost:6050 |
-| `tecnm-template-backend` | https://localhost:6060/api/health |
-| `tecnm-template-postgres` | `db:5432`, solo en la red privada de datos |
+### 2. Modelo Entidad-Relación (3FN)
 
-Frontend y backend publican en `127.0.0.1`; el proxy frontend reenvía `/api` al backend. HTTPS usa un certificado local autofirmado generado en `.docker/certs/`; el navegador puede pedir aceptarlo.
+```mermaid
+erDiagram
+    BookStatus ||--o{ Book : "clasifica"
+    Shelf ||--o{ Book : "ubica"
+    Book ||--o{ Book_Author : "escrito_por"
+    Author ||--o{ Book_Author : "participa_en"
+    Book ||--o{ Book_Topic : "trata_sobre"
+    Topic ||--o{ Book_Topic : "agrupa"
+    Book ||--o{ Loan : "se_presta_en"
+    Role ||--o{ Borrower : "asigna"
+    Borrower ||--o{ Loan : "solicita"
+    Service ||--o{ Visit : "motiva"
+    Major ||--o{ Visit : "carrera_opcional"
+    Borrower ||--o{ Visit : "registra_bibliotecario"
+
+    Book {
+        int id PK
+        varchar title
+        varchar author
+        varchar folio UK
+        varchar dewey
+        varchar cutter
+        int status_id FK
+        int shelf_id FK
+        bit idStatus
+    }
+
+    Borrower {
+        int id PK
+        varchar name
+        varchar borrower_type
+        varchar studentid UK
+        varchar employeeid UK
+        varchar institutional_id
+        varchar major
+        varchar gender
+        varchar email UK
+        int role_id FK
+        bit idStatus
+    }
+
+    Loan {
+        int id PK
+        int book_id FK
+        int borrower_id FK
+        date startDate
+        date dueDate
+        date returnDate
+        varchar responsible
+        bit idStatus
+    }
+
+    Major {
+        int id PK
+        varchar name UK
+        bit idStatus
+    }
+
+    Service {
+        int id PK
+        varchar name UK
+        bit idStatus
+    }
+
+    Visit {
+        int id PK
+        varchar visitor_name
+        varchar visitor_type
+        varchar gender
+        int major_id FK
+        int librarian_id FK
+        int service_id FK
+        timestamp entryDate
+        varchar shift
+        text notes
+        bit idStatus
+    }
+```
+
+---
+
+## 🔌 Endpoints RESTful Principales
+
+| Módulo | Método | Ruta | Descripción |
+| :--- | :---: | :--- | :--- |
+| **Salud** | `GET` | `/api/health` | Verifica disponibilidad del servicio backend. |
+| **Dashboard** | `GET` | `/api/dashboard?period=Ciclo` | Métricas ejecutivas consolidadas (`Hoy`, `Semanal`, `Mensual`, `Ciclo`). Ver [docs/API_Dashboard.md](docs/API_Dashboard.md). |
+| **Inventario** | `GET` | `/api/books` | Listado y búsqueda en tiempo real (`search`, `field`, `status`, `sortBy`). |
+| **Inventario** | `GET` | `/api/books/metrics` | Conteo global de ejemplares por estatus. |
+| **Asistencias** | `GET` | `/api/attendance/majors` | Catálogo de las 7 carreras oficiales (`Major`). |
+| **Asistencias** | `GET` | `/api/attendance/visits?from=&to=` | Historial de visitas filtrado por rango de fechas. |
+| **Asistencias** | `POST` | `/api/attendance/visits` | Registra una nueva visita (sello de hora local de Monclova en servidor). |
+| **Asistencias** | `DELETE` | `/api/attendance/visits/{id}` | Anulación de visita mediante borrado lógico (`idStatus = B'0'`). |
+| **Circulación** | `GET / POST` | `/api/circulation` | Gestión de préstamos activos y registro de devoluciones. |
+
+---
+
+## 🚀 Prerrequisitos e Instalación
+
+### Prerrequisitos
+- **[Git](https://git-scm.com/)**
+- **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** (con Docker Compose v2)
+
+> No necesitas instalar .NET SDK, Node.js ni PostgreSQL localmente para correr el sistema completo con Docker.
+
+### 1. Clonar el repositorio
 
 ```bash
-bash scripts/setup-dev.sh --frontend-port 6050 --backend-port 6060
-bash scripts/setup-dev.sh --frontend-port 6050 --backend-port 6060 --check-ports
+git clone <URL-del-repositorio>
+cd TecNM_Library
+```
+
+### 2. Configurar variables de entorno (`.env`)
+
+Crea tu archivo `.env` en la raíz a partir de la plantilla `.env.example` (el archivo `.env` está protegido por `.gitignore` y nunca debe subirse al repositorio):
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Edita `.env` con tus credenciales locales de PostgreSQL:
+
+```env
+COMPOSE_PROJECT_NAME=tecnm-library
+POSTGRES_DB=tecnm_library
+POSTGRES_USER=tecnm_user
+POSTGRES_PASSWORD=TuPasswordSeguro2026!
+TECNM_FRONTEND_PORT=6050
+TECNM_BACKEND_PORT=6060
+CORS_ALLOWED_ORIGINS=http://localhost:6050,http://127.0.0.1:6050
+```
+
+### 3. Levantar el stack con Docker Compose
+
+```powershell
+docker compose up -d --build
+```
+
+### 4. Puertos y URLs de acceso
+
+| Servicio | Contenedor | URL / Acceso |
+| :--- | :--- | :--- |
+| **Frontend + Proxy API** | `tecnm-library-nginx` | [http://localhost:6050](http://localhost:6050) |
+| **Backend API (.NET 10)** | `tecnm-library-backend` | [http://localhost:6060/api/health](http://localhost:6060/api/health) |
+| **Base de Datos (PostgreSQL)** | `tecnm-library-postgres` | `db:5432` *(solo red interna Docker)* |
+
+### Comandos útiles de operación
+
+```powershell
+# Reconstruir solo backend y frontend sin borrar datos de PostgreSQL
+docker compose up -d --build backend nginx
+
+# Reiniciar la base de datos desde cero (aplica cambios en database.sql)
+docker compose down -v
+docker compose up -d --build
+
+# Ver estado y logs en vivo
 docker compose ps
-docker compose logs -f
-docker compose stop
+docker compose logs -f backend
 ```
 
-El script guarda puertos y contraseña PostgreSQL en `.env`. `--project-name tecnm-mi-servicio` permite separar contenedores y volumen por proyecto. Los conflictos de puertos se reportan antes de construir o arrancar.
+---
 
-## Base de datos de cada microservicio
+## 📂 Estructura del Proyecto
 
-El setup carga PostgreSQL desde **[`database.sql`](database.sql) en la raíz**, mediante el inicializador de la imagen PostgreSQL. El archivo incluido solo tiene comentarios: no crea tablas ni datos.
-
-**Cada equipo debe completar ese SQL o modificar el mecanismo de inicialización** según su microservicio. El backend incluye un DbContext sin entidades para extenderlo con el modelo propio.
-
-El SQL se ejecuta únicamente al inicializar un volumen nuevo. Editarlo y repetir el setup no modifica una base existente: esos cambios requieren la estrategia de migraciones elegida por el proyecto. El volumen `postgres_data` conserva los datos entre reinicios.
-
-Consultar [documentación del setup](docs/setup.md) para opciones, inicialización, errores SQL y persistencia.
-
-## Desarrollo y verificación
-
-```bash
-# Con el stack activo:
-API_URL=https://localhost:6060 bash scripts/smoke-template.sh
-
-# Comprobaciones locales:
-python3 scripts/check-dev-ports.py
-python3 scripts/check-setup.py
-npm --prefix frontend ci
-npm --prefix frontend run build
-(cd frontend && node scripts/check-layout.mjs)
-dotnet build backend/TecNM.Api.csproj
+```text
+TecNM_Library/
+├── backend/                        # API RESTful en C# (.NET 10 + EF Core 10)
+│   ├── Data/
+│   │   └── TecNMDbContext.cs       # Mapeo EF Core, filtros soft-delete y BitArray
+│   ├── Features/
+│   │   ├── Attendance/             # Controlador, servicio y DTOs de Asistencias
+│   │   ├── Books/                  # Entidades del dominio y servicio de Inventario
+│   │   ├── Circulation/            # Lógica de préstamos y devoluciones
+│   │   └── Dashboard/              # API analítica consolidada (/api/dashboard)
+│   ├── Dockerfile
+│   └── Program.cs                  # Configuración DI, CORS y pipeline HTTP
+├── frontend/                       # SPA en Vue 3 + TypeScript + Vite
+│   └── src/
+│       ├── app/                    # Router y layout institucional (MainLayout)
+│       ├── modules/
+│       │   ├── attendance/         # Registro de Asistencias + attendanceApi.ts
+│       │   ├── circulation/        # Préstamos y devoluciones
+│       │   ├── dashboard/          # Dashboard General + dashboardApi.ts
+│       │   └── inventory/          # Catálogo, búsqueda en vivo + inventoryApi.ts
+│       └── shared/                 # Cliente Axios (http.ts), estilos y componentes
+├── docker/                         # Configuración Nginx y compose de réplica
+│   └── nginx/
+├── docs/                           # Documentación técnica y bitácora del proyecto
+│   ├── API_Dashboard.md            # Especificación detallada de GET /api/dashboard
+│   └── Bitácora Odeth.md           # Registro cronológico completo de cambios
+├── compose.yaml                    # Orquestación principal (PostgreSQL + API + Nginx)
+├── database.sql                    # Esquema 3FN, semillas, vistas y triggers de auditoría
+└── .env.example                    # Plantilla segura de variables de entorno
 ```
 
-Para ejecutar sin Docker, consultar los `.env.example` de backend/frontend. La ejecución manual del backend requiere una conexión PostgreSQL propia; el contenedor de base de datos no publica puerto.
+---
 
-## Arquitectura y contribución
+## 👥 Autores, Institución y Licencia
 
-- [Reglas compartidas de desarrollo](AGENTS.md): punto de entrada desde la raíz; complementa las reglas locales de backend y frontend.
-- [Guía de contribución](CONTRIBUTING.md): flujo ODD con SDD, verificaciones por alcance y contribuciones desde un fork.
-- [Alcance del template](specs/template.spec.md).
-- [Arquitectura backend](BACKEND_ARCHITECTURE.md) y [reglas de desarrollo backend](backend/AGENTS.md).
-- [Arquitectura frontend](FRONTEND_ARCHITECTURE.md) y [reglas de desarrollo frontend](frontend/AGENTS.md).
-- [Sistema de diseño](frontend/DESIGN.md) y [componentes compartidos](frontend/src/shared/components/specs/components.spec.md).
-- [Layout persistente](frontend/src/app/layouts/mainLayout.spec.md), [tema](frontend/src/shared/composables/useTheme.spec.md), [inicio](frontend/src/modules/home/specs/home.spec.md) y [página 404](frontend/src/shared/views/specs/notFound.spec.md).
-- [Contrato Docker](specs/docker.spec.md) y [health check](specs/health.spec.md).
+### Institución y Proyecto Integrador
+- **Institución:** Tecnológico Nacional de México — Campus Monclova
+- **Asignaturas integradas:**
+  - *Tópicos de Base de Datos* (`IFF-1026`) — Normalización 3FN, vistas analíticas, particionamiento y auditoría.
+  - *Programación Web / Servicios RESTful* (`IFF-1019`) — API RESTful en .NET 10 desacoplada del cliente Vue 3.
+  - *Administración de Servidores / Contenedores* (`IFH-1002`) — Orquestación Docker, Nginx, volúmenes persistentes y seguridad por `.env`.
 
-Aplicar SDD: actualizar la especificación correspondiente antes de modificar comportamiento o contratos. Documentar funcionalidades y criterios de aceptación en `specs/`; mantener los `AGENTS.md` centrados en patrones de diseño y reglas de desarrollo.
+### Equipo de Desarrollo
+- **Odeth Ayellén Peña Gómez**
+- **Rositapro** *(Colaboradora del módulo de Circulación / Inventario)*
 
-Convenciones: objetos PostgreSQL en `snake_case`; código, rutas y archivos en inglés; interfaz, errores y documentación en español de México. Reutilizar componentes antes de crear controles o estilos locales.
-
-Leer primero el `AGENTS.md` raíz y después el de cada área afectada. Para cambios transversales, revisar ambos.
+### Licencia
+Proyecto desarrollado con fines **académicos e institucionales** para el **Tecnológico Nacional de México — Campus Monclova**.

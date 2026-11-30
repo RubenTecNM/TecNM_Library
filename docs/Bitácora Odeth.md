@@ -39,6 +39,7 @@
 | **27** | 2026-11-29 | *pendiente* | Base de Datos | Limpieza de semillas en `Borrower` (eliminados IDs 1–7 de prueba; agregados bibliotecarios reales `Araceli` y `Oscar`) |
 | **28** | 2026-11-29 | *pendiente* | BD + Back + Front | Catálogo normalizado **`Major`** (7 carreras), `Visit.major_id`, `GET /api/attendance/majors` y combo bloqueado para Docente/Administrativo/Otro |
 | **29** | 2026-11-29 | *pendiente* | Back + Front + Docs | **Dashboard General en vivo**: API RESTful documentada `GET /api/dashboard`, conexión real en `DashboardView.vue` y eliminación del subtítulo semestral |
+| **30** | 2026-11-29 | *pendiente* | Documentación | Renovación completa de `README.md` (badges, módulos, stack, diagramas Mermaid de arquitectura y E-R, endpoints, instalación Docker y estructura real) |
 
 ---
 
@@ -771,6 +772,21 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
 | `careers` | `Major` + `Visit` + `Loan` | Lista todas las carreras activas de `Major`, suma `visits` (`Visit.major_id`) + `loans` (normalizando `Borrower.major` al catálogo oficial), ordena de mayor a menor y calcula `percent`. |
 | `topBooks` | `Loan` + `Book` del periodo | Agrupa préstamos por título/autor/Dewey y devuelve el Top 5 ordenado descendentemente (`rank` 1 a 5). |
 | `menCount` / `womenCount` | `Visit` del periodo | Conteo de visitas con `gender = 'Masculino'` y `gender = 'Femenino'`. |
+
+---
+
+## Entrada 30 — Renovación completa de `README.md`
+
+**Fecha:** 2026-11-29  
+**Alcance:** Documentación (`README.md`).
+
+### Qué se modificó
+- **`README.md`:** se reemplazó la plantilla genérica original por la documentación oficial de **TecNM Library — Campus Monclova**, incluyendo:
+  - Encabezado centrado con *badges* de tecnologías (`Vue 3`, `TypeScript`, `.NET 10`, `PostgreSQL 17.4`, `Docker`, `Nginx`).
+  - Tabla de características de los 4 módulos (Dashboard, Inventario, Circulación y Asistencias) + Auditoría/Seguridad.
+  - Stack tecnológico por capa, tabla resumen de endpoints RESTful y enlaces a `docs/API_Dashboard.md` y `docs/Bitácora Odeth.md`.
+  - Dos diagramas incrustados con **Mermaid**: arquitectura de contenedores/flujo RESTful y modelo Entidad-Relación (3FN) fiel a `database.sql`.
+  - Guía de prerrequisitos, configuración de `.env`, comandos de Docker Compose, puertos, árbol real de carpetas, créditos institucionales y licencia.
 
 
 
