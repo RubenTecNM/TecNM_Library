@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import ThemeToggleButton from '../../../shared/components/ThemeToggleButton.vue'
 import {
   createAttendanceVisit,
   deleteAttendanceVisit,
   fetchAttendanceMajors,
   fetchAttendanceVisits,
+  updateAttendanceVisit,
   type MajorApiDto,
   type VisitApiDto,
 } from '../api/attendanceApi'
@@ -38,6 +40,7 @@ interface VisitRecord {
   nombre: string
   genero: GenderType
   tipo: VisitorRoleType
+  majorId: number | null
   carrera: string
   servicio: ServiceType
   nota?: string
@@ -211,7 +214,8 @@ function mapApiVisit(dto: VisitApiDto): VisitRecord {
     nombre: dto.visitorName,
     genero: normalizeGender(dto.gender),
     tipo: normalizeRole(dto.visitorType),
-    carrera: dto.major || 'Comunidad TecNM',
+    majorId: dto.majorId ?? null,
+    carrera: dto.major || 'No aplica',
     servicio: normalizeService(dto.serviceName),
     nota: dto.notes || undefined,
   }
@@ -241,6 +245,97 @@ const form = reactive({
 })
 
 const isMajorDisabled = computed(() => form.visitorRole !== 'Alumno')
+
+// Edit modal state
+const editModalOpen = ref(false)
+const isSavingEdit = ref(false)
+const editError = ref('')
+const editForm = reactive({
+  id: 0,
+  dateDisplay: '',
+  shift: 'Matutino' as ShiftType,
+  visitorName: '',
+  visitorRole: 'Alumno' as VisitorRoleType,
+  gender: 'Masculino' as GenderType,
+  majorId: 1 as number | null,
+  service: 'Presencial' as ServiceType,
+  note: '',
+})
+const isEditMajorDisabled = computed(() => editForm.visitorRole !== 'Alumno')
+
+function openEditModal(visit: VisitRecord) {
+  editForm.id = visit.id
+  editForm.dateDisplay = `${formatDisplayDate(visit.dateIso)} • ${visit.timeLabel}`
+  editForm.shift = visit.shift
+  editForm.visitorName = visit.nombre
+  editForm.visitorRole = visit.tipo
+  editForm.gender = visit.genero
+  editForm.majorId = visit.tipo === 'Alumno' ? (visit.majorId ?? majors.value[0]?.id ?? 1) : null
+  editForm.service = visit.servicio
+  editForm.note = visit.nota ?? ''
+  editError.value = ''
+  editModalOpen.value = true
+}
+
+function closeEditModal() {
+  if (isSavingEdit.value) return
+  editModalOpen.value = false
+  editError.value = ''
+}
+
+function selectEditVisitorRole(roleName: VisitorRoleType) {
+  editForm.visitorRole = roleName
+  if (roleName !== 'Alumno') {
+    editForm.majorId = null
+  } else if (editForm.majorId === null) {
+    editForm.majorId = majors.value[0]?.id ?? 1
+  }
+}
+
+async function handleSaveEdit() {
+  if (isSavingEdit.value) return
+  const cleanName = editForm.visitorName.trim()
+  if (!cleanName) {
+    editError.value = 'El nombre del visitante es obligatorio.'
+    return
+  }
+
+  isSavingEdit.value = true
+  editError.value = ''
+
+  try {
+    const updated = await updateAttendanceVisit(editForm.id, {
+      visitorName: cleanName,
+      visitorType: editForm.visitorRole,
+      gender: editForm.gender,
+      majorId: isEditMajorDisabled.value ? null : editForm.majorId,
+      serviceId: SERVICE_ID_BY_NAME[editForm.service],
+      shift: editForm.shift,
+      notes: editForm.note.trim() || null,
+    })
+
+    const mapped = mapApiVisit(updated)
+    mapped.isNew = true
+    setTimeout(() => {
+      mapped.isNew = false
+    }, 1200)
+
+    const idx = visits.value.findIndex((v) => v.id === mapped.id)
+    if (idx !== -1) {
+      visits.value[idx] = mapped
+    }
+
+    editModalOpen.value = false
+    showToast('Visita actualizada', `Se actualizaron los datos de ${mapped.nombre}.`)
+  } catch (error) {
+    const serverMsg = axios.isAxiosError(error)
+      ? (error.response?.data as { message?: string } | undefined)?.message
+      : undefined
+    editError.value = serverMsg || 'No se pudo actualizar la visita en el servidor.'
+  } finally {
+    isSavingEdit.value = false
+  }
+}
 
 let visitsFetchController: AbortController | null = null
 
@@ -567,6 +662,7 @@ onBeforeUnmount(() => {
           </h1>
         </div>
         <div class="flex items-center gap-space-sm">
+          <ThemeToggleButton />
           <div class="flex items-center gap-space-xs bg-surface-container-low px-space-md py-space-xs rounded-full">
             <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
             <span class="font-label-sm text-label-sm text-on-surface-variant font-medium">
@@ -1030,18 +1126,20 @@ onBeforeUnmount(() => {
                   <th class="!py-space-md !px-space-md">Hora</th>
                   <th class="!py-space-md !px-space-md">Nombre</th>
                   <th class="!py-space-md !px-space-md">Carrera</th>
+                  <th class="!py-space-md !px-space-md">Género</th>
                   <th class="!py-space-md !px-space-md">Servicio</th>
+                  <th class="!py-space-md !px-space-md text-center">Editar</th>
                   <th class="!py-space-md !px-space-md text-center">Acción</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-surface-container-low font-body-md text-body-md text-on-surface">
                 <tr v-if="isLoadingVisits">
-                  <td colspan="6" class="!py-10 !px-space-md text-center text-on-surface-variant text-sm">
+                  <td colspan="8" class="!py-10 !px-space-md text-center text-on-surface-variant text-sm">
                     Cargando visitas del periodo...
                   </td>
                 </tr>
                 <tr v-else-if="paginatedVisits.length === 0">
-                  <td colspan="6" class="!py-10 !px-space-md text-center text-on-surface-variant text-sm">
+                  <td colspan="8" class="!py-10 !px-space-md text-center text-on-surface-variant text-sm">
                     No hay visitas registradas en el periodo seleccionado.
                   </td>
                 </tr>
@@ -1086,6 +1184,19 @@ onBeforeUnmount(() => {
                   <td class="!py-3 !px-space-md whitespace-nowrap">
                     <span
                       :class="[
+                        'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium border',
+                        visit.genero === 'Femenino'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200/60 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/40'
+                          : 'bg-blue-50 text-blue-700 border-blue-200/60 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/40',
+                      ]"
+                    >
+                      <span class="text-[13px] font-bold">{{ visit.genero === 'Femenino' ? '♀' : '♂' }}</span>
+                      <span>{{ visit.genero }}</span>
+                    </span>
+                  </td>
+                  <td class="!py-3 !px-space-md whitespace-nowrap">
+                    <span
+                      :class="[
                         'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-semibold',
                         SERVICE_META[visit.servicio].badgeClass,
                       ]"
@@ -1093,6 +1204,17 @@ onBeforeUnmount(() => {
                       <span :class="['w-1.5 h-1.5 rounded-full', SERVICE_META[visit.servicio].dotClass]"></span>
                       <span>{{ visit.servicio }}</span>
                     </span>
+                  </td>
+                  <td class="!py-3 !px-space-md text-center">
+                    <button
+                      class="w-8 h-8 rounded-lg bg-surface-container-low hover:bg-primary hover:text-on-primary text-primary inline-flex items-center justify-center transition-all shadow-sm border border-outline-variant/30"
+                      title="Editar registro de visita"
+                      aria-label="Editar registro de visita"
+                      type="button"
+                      @click="openEditModal(visit)"
+                    >
+                      <span class="material-symbols-outlined text-[18px]">edit</span>
+                    </button>
                   </td>
                   <td class="!py-3 !px-space-md text-center">
                     <button
@@ -1161,6 +1283,239 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </main>
+
+    <!-- Modal: Editar Registro de Visita -->
+    <div
+      v-if="editModalOpen"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="editVisitModalTitle"
+      @click.self="closeEditModal"
+    >
+      <div class="relative w-full max-w-2xl bg-surface-container-lowest rounded-2xl shadow-2xl overflow-hidden border border-outline-variant/30 my-8">
+        <div class="bg-primary px-6 py-4 flex items-center justify-between text-on-primary">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-lg bg-primary-container flex items-center justify-center text-on-primary">
+              <span class="material-symbols-outlined text-[22px]">edit_note</span>
+            </div>
+            <div class="flex flex-col">
+              <h3 id="editVisitModalTitle" class="font-headline-sm text-headline-sm text-on-primary font-bold">
+                Editar Registro de Visita
+              </h3>
+              <span class="font-label-sm text-[11px] text-primary-fixed-dim">
+                Actualiza los datos del visitante (se registra fecha y usuario de modificación)
+              </span>
+            </div>
+          </div>
+          <button
+            aria-label="Cerrar modal"
+            class="w-8 h-8 rounded-full hover:bg-on-primary/10 text-on-primary/80 hover:text-on-primary flex items-center justify-center transition-colors"
+            type="button"
+            @click="closeEditModal"
+          >
+            <span class="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+
+        <form class="p-6 flex flex-col gap-5 max-h-[calc(100vh-12rem)] overflow-y-auto" @submit.prevent="handleSaveEdit">
+          <div
+            v-if="editError"
+            class="px-3.5 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center gap-2"
+            role="alert"
+          >
+            <span class="material-symbols-outlined text-[16px]">error</span>
+            <span>{{ editError }}</span>
+          </div>
+
+          <!-- Row 1: Fecha (bloqueada) & Turno -->
+          <div class="attendance-date-shift-grid">
+            <div class="attendance-col-fecha flex flex-col gap-1.5">
+              <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditFecha">
+                <span class="material-symbols-outlined text-primary text-[16px]">event</span>
+                Fecha y Hora Original:
+              </label>
+              <input
+                id="modalEditFecha"
+                :value="editForm.dateDisplay"
+                disabled
+                readonly
+                class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-lg bg-surface-container text-on-surface-variant font-body-sm !text-[13px] border border-outline-variant/30 cursor-not-allowed opacity-80"
+                type="text"
+              />
+            </div>
+            <div class="attendance-col-turno flex flex-col gap-1.5">
+              <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditTurno">
+                <span class="material-symbols-outlined text-primary text-[16px]">schedule</span>
+                Turno:
+              </label>
+              <div class="relative">
+                <select
+                  id="modalEditTurno"
+                  v-model="editForm.shift"
+                  class="w-full !h-10 !min-h-0 !pl-3.5 !pr-9 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-sm !text-[13px] focus:outline-none focus:ring-2 focus:ring-primary appearance-none cursor-pointer border border-outline-variant/30"
+                >
+                  <option value="Matutino">Matutino</option>
+                  <option value="Vespertino">Vespertino</option>
+                </select>
+                <span class="material-symbols-outlined absolute right-3 top-2.5 text-on-surface-variant text-[18px] pointer-events-none">
+                  expand_more
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 2: Nombre -->
+          <div class="flex flex-col gap-1.5">
+            <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditNombre">
+              <span class="material-symbols-outlined text-primary text-[16px]">person</span>
+              Nombre del Visitante:
+            </label>
+            <input
+              id="modalEditNombre"
+              v-model="editForm.visitorName"
+              maxlength="150"
+              required
+              class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-sm !text-[13px] focus:outline-none focus:ring-2 focus:ring-primary border border-outline-variant/30"
+              type="text"
+            />
+          </div>
+
+          <!-- Row 3: Carrera & Género -->
+          <div class="attendance-date-shift-grid">
+            <div class="attendance-col-fecha flex flex-col gap-1.5">
+              <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditCarrera">
+                <span class="material-symbols-outlined text-primary text-[16px]">school</span>
+                Carrera:
+              </label>
+              <div class="relative">
+                <select
+                  id="modalEditCarrera"
+                  v-model="editForm.majorId"
+                  :disabled="isEditMajorDisabled"
+                  class="w-full !h-10 !min-h-0 !pl-3.5 !pr-9 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-sm !text-[13px] focus:outline-none focus:ring-2 focus:ring-primary appearance-none cursor-pointer border border-outline-variant/30 disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-surface-container"
+                >
+                  <option v-if="isEditMajorDisabled" :value="null">No aplica</option>
+                  <option v-for="majorOption in majors" :key="majorOption.id" :value="majorOption.id">
+                    {{ majorOption.name }}
+                  </option>
+                </select>
+                <span class="material-symbols-outlined absolute right-3 top-2.5 text-on-surface-variant text-[18px] pointer-events-none">
+                  expand_more
+                </span>
+              </div>
+            </div>
+            <div class="attendance-col-turno flex flex-col gap-1.5">
+              <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-primary text-[16px]">wc</span>
+                Género:
+              </span>
+              <div class="flex items-center gap-2">
+                <button
+                  v-for="genderOption in GENDER_OPTIONS"
+                  :key="genderOption.name"
+                  type="button"
+                  :class="[
+                    'flex-1 !h-10 px-3 rounded-lg font-label-md text-label-md font-medium transition-all flex items-center justify-center gap-1',
+                    editForm.gender === genderOption.name
+                      ? 'shadow-sm bg-primary text-on-primary font-semibold'
+                      : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/30',
+                  ]"
+                  @click="editForm.gender = genderOption.name"
+                >
+                  <span>{{ genderOption.name === 'Femenino' ? '♀' : '♂' }}</span>
+                  <span>{{ genderOption.name }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 4: Tipo de Visitante -->
+          <div class="flex flex-col gap-1.5">
+            <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-primary text-[16px]">assignment_ind</span>
+              Tipo de Visitante:
+            </span>
+            <div class="flex flex-wrap gap-2 pt-0.5">
+              <button
+                v-for="roleOption in VISITOR_ROLE_OPTIONS"
+                :key="roleOption.name"
+                type="button"
+                :class="[
+                  'px-3 py-1.5 rounded-lg font-label-md text-label-md font-medium transition-all flex items-center gap-1.5',
+                  editForm.visitorRole === roleOption.name
+                    ? 'shadow-sm bg-primary text-on-primary'
+                    : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/30',
+                ]"
+                @click="selectEditVisitorRole(roleOption.name)"
+              >
+                <span class="material-symbols-outlined text-[16px]">{{ roleOption.icon }}</span>
+                <span>{{ roleOption.name }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Row 5: Servicio / Motivo -->
+          <div class="flex flex-col gap-1.5">
+            <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-primary text-[16px]">category</span>
+              Servicio / Motivo:
+            </span>
+            <div class="flex flex-wrap gap-2 pt-0.5">
+              <button
+                v-for="option in SERVICE_OPTIONS"
+                :key="option.name"
+                type="button"
+                :class="[
+                  'px-3.5 py-1.5 rounded-lg font-label-md text-label-md font-medium transition-all flex items-center gap-1.5',
+                  editForm.service === option.name
+                    ? 'shadow-sm bg-primary text-on-primary'
+                    : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/30',
+                ]"
+                @click="editForm.service = option.name"
+              >
+                <span class="material-symbols-outlined text-[16px]">{{ option.icon }}</span>
+                <span>{{ option.name }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Row 6: Nota -->
+          <div class="flex flex-col gap-1.5">
+            <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditNota">
+              <span class="material-symbols-outlined text-primary text-[16px]">notes</span>
+              Nota / Observaciones:
+            </label>
+            <input
+              id="modalEditNota"
+              v-model="editForm.note"
+              class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-sm !text-[13px] focus:outline-none focus:ring-2 focus:ring-primary border border-outline-variant/30"
+              placeholder="Ej. Consulta específica de material, préstamo de aula, etc."
+              type="text"
+            />
+          </div>
+
+          <div class="flex items-center justify-end gap-3 pt-3 border-t border-outline-variant/20">
+            <button
+              class="px-5 py-2.5 rounded-lg font-label-lg text-label-lg font-medium text-on-surface-variant hover:bg-surface-container transition-colors border border-outline-variant/40"
+              type="button"
+              :disabled="isSavingEdit"
+              @click="closeEditModal"
+            >
+              Cancelar
+            </button>
+            <button
+              class="px-6 py-2.5 rounded-lg font-label-lg text-label-lg font-semibold bg-primary text-on-primary hover:bg-primary-container shadow-md flex items-center gap-2 transition-all disabled:opacity-60"
+              type="submit"
+              :disabled="isSavingEdit"
+            >
+              <span class="material-symbols-outlined text-[18px]">save</span>
+              <span>{{ isSavingEdit ? 'Guardando...' : 'Guardar Cambios' }}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 </template>
 

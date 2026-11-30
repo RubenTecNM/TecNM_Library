@@ -29,3 +29,13 @@ public record CreateVisitRequest(
     string Shift,
     string? Notes
 );
+
+public record UpdateVisitRequest(
+    string VisitorName,
+    string VisitorType,
+    string Gender,
+    int? MajorId,
+    int ServiceId,
+    string Shift,
+    string? Notes
+);

@@ -41,14 +41,14 @@ flowchart LR
 
 ---
 
-## 2. Mapa Maestro de APIs (5 Módulos • 23 Endpoints)
+## 2. Mapa Maestro de APIs (5 Módulos • 24 Endpoints)
 
 | # | Módulo | Prefijo | Endpoints | Controlador Backend | Cliente Frontend |
 | :---: | :--- | :--- | :---: | :--- | :--- |
 | 1 | **Salud** | `/api/health` | 1 | `backend/Program.cs` | *(Docker / Monitoreo)* |
 | 2 | **Inventario y Acervo** | `/api/books` | 13 | `backend/Features/Books/BooksController.cs` | `frontend/src/modules/inventory/api/inventoryApi.ts` |
 | 3 | **Circulación y Préstamos** | `/api/circulation` | 4 | `backend/Features/Circulation/CirculationController.cs` | `frontend/src/modules/circulation/api/circulationApi.ts` |
-| 4 | **Registro de Asistencias** | `/api/attendance` | 4 | `backend/Features/Attendance/AttendanceController.cs` | `frontend/src/modules/attendance/api/attendanceApi.ts` |
+| 4 | **Registro de Asistencias** | `/api/attendance` | 5 | `backend/Features/Attendance/AttendanceController.cs` | `frontend/src/modules/attendance/api/attendanceApi.ts` |
 | 5 | **Dashboard General** | `/api/dashboard` | 1 | `backend/Features/Dashboard/DashboardController.cs` | `frontend/src/modules/dashboard/api/dashboardApi.ts` |
 
 ---
@@ -209,6 +209,7 @@ Administra la bitácora diaria de visitas (`Visit`) de forma **independiente al 
 | `GET` | `/api/attendance/majors` | Devuelve el catálogo oficial de las 7 carreras (`Major`) ordenadas por ID | `200` |
 | `GET` | `/api/attendance/visits` | Lista visitas activas filtradas por rango opcional (`from`, `to` en formato `YYYY-MM-DD`) | `200` |
 | `POST` | `/api/attendance/visits` | Registra una nueva visita sellando la fecha/hora actual en zona horaria local de Monclova desde el servidor | `201`, `400` |
+| `PUT` | `/api/attendance/visits/{id}` | Edita los datos de una visita existente (conservando `entryDate` original) y registra auditoría (`idUserUpdate`, `dateUpdate`) | `200`, `400`, `404` |
 | `DELETE` | `/api/attendance/visits/{id}` | Anula una visita mediante borrado lógico (`idStatus = B'0'`) | `200`, `404` |
 
 ### 6.2 Reglas de Negocio y Seguridad en `POST /api/attendance/visits`

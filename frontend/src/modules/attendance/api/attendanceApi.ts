@@ -30,6 +30,16 @@ export interface CreateVisitPayload {
   notes: string | null
 }
 
+export interface UpdateVisitPayload {
+  visitorName: string
+  visitorType: 'Alumno' | 'Docente' | 'Administrativo' | 'Otro'
+  gender: 'Masculino' | 'Femenino'
+  majorId: number | null
+  serviceId: number
+  shift: 'Matutino' | 'Vespertino'
+  notes: string | null
+}
+
 export async function fetchAttendanceMajors(signal?: AbortSignal): Promise<MajorApiDto[]> {
   const response = await http.get<MajorApiDto[]>('/attendance/majors', { signal })
   return Array.isArray(response.data) ? response.data : []
@@ -52,6 +62,14 @@ export async function fetchAttendanceVisits(
 
 export async function createAttendanceVisit(payload: CreateVisitPayload): Promise<VisitApiDto> {
   const response = await http.post<VisitApiDto>('/attendance/visits', payload)
+  return response.data
+}
+
+export async function updateAttendanceVisit(
+  id: number,
+  payload: UpdateVisitPayload,
+): Promise<VisitApiDto> {
+  const response = await http.put<VisitApiDto>(`/attendance/visits/${id}`, payload)
   return response.data
 }
 

@@ -18,6 +18,12 @@ public interface IAttendanceService
         int? sessionLibrarianId,
         CancellationToken cancellationToken = default);
 
+    Task<(VisitDto? Visit, string? ErrorMessage, int StatusCode)> UpdateVisitAsync(
+        int id,
+        UpdateVisitRequest req,
+        int? sessionLibrarianId,
+        CancellationToken cancellationToken = default);
+
     Task<bool> SoftDeleteVisitAsync(int id, CancellationToken cancellationToken = default);
 }
 
@@ -160,6 +166,102 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
         visit.Major = major;
         visit.Service = service;
         return (MapToDto(visit), null, StatusCodes.Status201Created);
+    }
+
+    public async Task<(VisitDto? Visit, string? ErrorMessage, int StatusCode)> UpdateVisitAsync(
+        int id,
+        UpdateVisitRequest req,
+        int? sessionLibrarianId,
+        CancellationToken cancellationToken = default)
+    {
+        var visit = await db.Visits.FirstOrDefaultAsync(v => v.Id == id, cancellationToken);
+        if (visit is null)
+        {
+            return (null, "Registro de visita no encontrado.", StatusCodes.Status404NotFound);
+        }
+
+        var cleanName = req.VisitorName?.Trim();
+        if (string.IsNullOrWhiteSpace(cleanName))
+        {
+            return (null, "Debes escribir el nombre del visitante.", StatusCodes.Status400BadRequest);
+        }
+
+        if (cleanName.Length > 150)
+        {
+            return (null, "El nombre del visitante no puede exceder 150 caracteres.", StatusCodes.Status400BadRequest);
+        }
+
+        var normalizedType = NormalizeVisitorType(req.VisitorType);
+        if (normalizedType is null)
+        {
+            return (null, "El tipo de visitante debe ser Alumno, Docente, Administrativo u Otro.", StatusCodes.Status400BadRequest);
+        }
+
+        var normalizedGender = NormalizeGender(req.Gender);
+        if (normalizedGender is null)
+        {
+            return (null, "El género debe ser 'Masculino' o 'Femenino'.", StatusCodes.Status400BadRequest);
+        }
+
+        Major? major = null;
+        if (normalizedType == "Alumno")
+        {
+            if (req.MajorId is not > 0)
+            {
+                return (null, "Debes seleccionar una carrera para visitantes de tipo Alumno.", StatusCodes.Status400BadRequest);
+            }
+
+            major = await db.Majors
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.Id == req.MajorId.Value && m.IdStatus, cancellationToken);
+            if (major is null)
+            {
+                return (null, "La carrera seleccionada no existe en el catálogo.", StatusCodes.Status400BadRequest);
+            }
+        }
+
+        if (req.ServiceId <= 0)
+        {
+            return (null, "Debes seleccionar un servicio válido.", StatusCodes.Status400BadRequest);
+        }
+
+        var normalizedShift = NormalizeShift(req.Shift);
+        if (normalizedShift is null)
+        {
+            return (null, "El turno debe ser 'Matutino' o 'Vespertino'.", StatusCodes.Status400BadRequest);
+        }
+
+        var service = await db.Services
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == req.ServiceId && s.IdStatus, cancellationToken);
+        if (service is null)
+        {
+            return (null, "El servicio seleccionado no existe en el catálogo.", StatusCodes.Status400BadRequest);
+        }
+
+        var librarianId = await ResolveLibrarianIdAsync(sessionLibrarianId, cancellationToken);
+        if (librarianId is null)
+        {
+            return (null, "No se encontró un bibliotecario o administrador activo para auditar la edición.", StatusCodes.Status400BadRequest);
+        }
+
+        visit.VisitorName = cleanName;
+        visit.VisitorType = normalizedType;
+        visit.Gender = normalizedGender;
+        visit.MajorId = major?.Id;
+        visit.ServiceId = service.Id;
+        visit.Shift = normalizedShift;
+        visit.Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim();
+
+        // Campos de auditoría de actualización
+        visit.IdUserUpdate = librarianId.Value;
+        visit.DateUpdate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        visit.Major = major;
+        visit.Service = service;
+        return (MapToDto(visit), null, StatusCodes.Status200OK);
     }
 
     public async Task<bool> SoftDeleteVisitAsync(int id, CancellationToken cancellationToken = default)

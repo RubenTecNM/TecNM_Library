@@ -2,6 +2,7 @@
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import ThemeToggleButton from '../../../shared/components/ThemeToggleButton.vue'
 import {
   fetchDashboardSummary,
   type DashboardPeriodKey,
@@ -201,6 +202,7 @@ function goToDemographicDetail() {
           </h1>
         </div>
         <div class="flex items-center gap-2">
+          <ThemeToggleButton />
           <div class="flex items-center gap-2 bg-surface-container-low px-3.5 py-1.5 rounded-full border border-surface-container-high/60">
             <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
             <span class="font-label-sm text-label-sm text-on-surface-variant font-medium">

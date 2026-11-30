@@ -44,6 +44,30 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
         return StatusCode(statusCode, visit);
     }
 
+    [HttpPut("visits/{id:int}")]
+    [ProducesResponseType(typeof(VisitDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<VisitDto>> UpdateVisit(
+        int id,
+        [FromBody] UpdateVisitRequest req,
+        CancellationToken cancellationToken = default)
+    {
+        var sessionLibrarianId = ResolveSessionUserId();
+        var (visit, errorMessage, statusCode) = await attendanceService.UpdateVisitAsync(
+            id,
+            req,
+            sessionLibrarianId,
+            cancellationToken);
+
+        if (visit is null)
+        {
+            return StatusCode(statusCode, new { message = errorMessage ?? "No se pudo actualizar la visita." });
+        }
+
+        return Ok(visit);
+    }
+
     [HttpDelete("visits/{id:int}")]
     public async Task<IActionResult> DeleteVisit(int id, CancellationToken cancellationToken = default)
     {

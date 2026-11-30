@@ -41,6 +41,7 @@
 | **29** | 2026-11-29 | *pendiente* | Back + Front + Docs | **Dashboard General en vivo**: API RESTful documentada `GET /api/dashboard`, conexión real en `DashboardView.vue` y eliminación del subtítulo semestral |
 | **30** | 2026-11-29 | *pendiente* | Documentación | Renovación completa de `README.md` (badges, módulos, stack, diagramas Mermaid de arquitectura y E-R, endpoints, instalación Docker y estructura real) |
 | **31** | 2026-11-30 | *pendiente* | Documentación | Creación de `docs/API_Reference.md` con documentación completa de los 5 módulos y 23 endpoints RESTful de `TecNM.Api` |
+| **32** | 2026-11-30 | *pendiente* | Back + Front + Docs | **Edición de visitas con auditoría (`PUT /api/attendance/visits/{id}`)**, columna **Género** en historial y **Modo Oscuro global** en todas las vistas |
 
 ---
 
@@ -803,6 +804,27 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - Tablas detalladas de endpoints, parámetros query, reglas de negocio y contratos JSON para `/api/health` (1), `/api/books` (13), `/api/circulation` (4), `/api/attendance` (4) y `/api/dashboard` (1).
   - Ejemplos listos para probar con PowerShell (`Invoke-RestMethod`).
 - **`README.md`:** se enlazó `docs/API_Reference.md` en la sección de endpoints y en el árbol de carpetas.
+
+---
+
+## Entrada 32 — Edición de visitas con auditoría, columna Género y Modo Oscuro global
+
+**Fecha:** 2026-11-30  
+**Alcance:** Backend (`AttendanceDtos.cs`, `AttendanceService.cs`, `AttendanceController.cs`), Frontend (`attendanceApi.ts`, `AttendanceView.vue`, `DashboardView.vue`, `MainLayout.vue`, `useTheme.ts`, `ThemeToggleButton.vue`, `global.css`) y Documentación (`docs/API_Reference.md`).
+
+### Qué se creó y modificó
+- **Backend (.NET 10 — API RESTful):**
+  - Nuevo DTO `UpdateVisitRequest` y endpoint `PUT /api/attendance/visits/{id}` en `AttendanceController.cs` + `AttendanceService.UpdateVisitAsync`.
+  - Valida nombre, tipo de visitante, género, carrera condicional (`majorId` obligatorio para `Alumno`, `NULL` para `Docente`/`Administrativo`/`Otro`), servicio y turno, preservando `entryDate` original.
+  - Registra automáticamente los campos de auditoría **`idUserUpdate`** y **`dateUpdate`** en `Visit` (disparando también el trigger `trg_audit_visit` hacia `AuditLog`).
+- **Frontend — Registro de Asistencias (`attendanceApi.ts`, `AttendanceView.vue`):**
+  - Se agregó la columna **Género** (insignias `♂ Masculino` / `♀ Femenino`) y la columna **Editar** en el historial de visitas.
+  - Se creó el modal **"Editar Registro de Visita"** conectado a `PUT /api/attendance/visits/{id}` con fecha/hora original bloqueada y carrera condicional según el tipo de visitante.
+- **Frontend — Modo Oscuro Global (`useTheme.ts`, `ThemeToggleButton.vue`, `MainLayout.vue`, `global.css`):**
+  - Se persistió el tema en `localStorage` (`tecnm-theme`) sincronizando `html.dark` y `data-theme="dark"`.
+  - Se creó el componente reutilizable `ThemeToggleButton.vue` colocado en `MainLayout.vue` (sidebar y barra móvil) y en los encabezados de `AttendanceView.vue` y `DashboardView.vue`, con paleta oscura global en `global.css` cubriendo todas las vistas (`Dashboard`, `Inventario`, `Circulación` y `Asistencias`).
+- **Documentación:** se actualizó `docs/API_Reference.md` con `PUT /api/attendance/visits/{id}` (24 endpoints totales).
+- **Verificación:** `dotnet build` y `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
 
 
