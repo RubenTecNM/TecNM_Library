@@ -2,8 +2,6 @@
 
 # 📚 TecNM Library — Sistema de Gestión Bibliotecaria
 
-<img src="https://unsplash.com/photos/p-diyGc2ldk/download?w=1200" alt="Biblioteca TecNM Campus Monclova — Foto por Peter Barrett Bryan en Unsplash" width="100%" />
-
 **Tecnológico Nacional de México • Campus Monclova**
 
 Sistema web institucional para el control integral del acervo bibliográfico, circulación de préstamos, registro diario de asistencias y analítica ejecutiva en tiempo real.
@@ -280,8 +278,8 @@ TecNM_Library/
   - *Administración de Servidores / Contenedores* (`IFH-1002`) — Orquestación Docker, Nginx, volúmenes persistentes y seguridad por `.env`.
 
 ### Equipo de Desarrollo
+- **Rosalinda Cedillo Osornio**
 - **Odeth Ayellén Peña Gómez**
-- **Rosalinda Cedillo Osornio** 
 
 ### Licencia
 Proyecto desarrollado con fines **académicos e institucionales** para el **Tecnológico Nacional de México — Campus Monclova**.
