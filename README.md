@@ -152,6 +152,8 @@ erDiagram
 
 ## 🔌 Endpoints RESTful Principales
 
+> Consulta la especificación completa de los **23 endpoints** (parámetros, payloads JSON, códigos HTTP y ejemplos PowerShell) en **[docs/API_Reference.md](docs/API_Reference.md)**.
+
 | Módulo | Método | Ruta | Descripción |
 | :--- | :---: | :--- | :--- |
 | **Salud** | `GET` | `/api/health` | Verifica disponibilidad del servicio backend. |
@@ -258,6 +260,7 @@ TecNM_Library/
 ├── docker/                         # Configuración Nginx y compose de réplica
 │   └── nginx/
 ├── docs/                           # Documentación técnica y bitácora del proyecto
+│   ├── API_Reference.md            # Documentación completa de las 5 APIs (23 endpoints)
 │   ├── API_Dashboard.md            # Especificación detallada de GET /api/dashboard
 │   └── Bitácora Odeth.md           # Registro cronológico completo de cambios
 ├── compose.yaml                    # Orquestación principal (PostgreSQL + API + Nginx)

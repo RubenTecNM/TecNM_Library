@@ -40,6 +40,7 @@
 | **28** | 2026-11-29 | *pendiente* | BD + Back + Front | Catálogo normalizado **`Major`** (7 carreras), `Visit.major_id`, `GET /api/attendance/majors` y combo bloqueado para Docente/Administrativo/Otro |
 | **29** | 2026-11-29 | *pendiente* | Back + Front + Docs | **Dashboard General en vivo**: API RESTful documentada `GET /api/dashboard`, conexión real en `DashboardView.vue` y eliminación del subtítulo semestral |
 | **30** | 2026-11-29 | *pendiente* | Documentación | Renovación completa de `README.md` (badges, módulos, stack, diagramas Mermaid de arquitectura y E-R, endpoints, instalación Docker y estructura real) |
+| **31** | 2026-11-30 | *pendiente* | Documentación | Creación de `docs/API_Reference.md` con documentación completa de los 5 módulos y 23 endpoints RESTful de `TecNM.Api` |
 
 ---
 
@@ -788,6 +789,20 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - Dos diagramas incrustados con **Mermaid**: arquitectura de contenedores/flujo RESTful y modelo Entidad-Relación (3FN) fiel a `database.sql`.
   - Guía de prerrequisitos, configuración de `.env`, comandos de Docker Compose, puertos, árbol real de carpetas, créditos institucionales y licencia.
   - Se agregó el banner fotográfico de biblioteca desde Unsplash (`p-diyGc2ldk`) debajo del título principal de `README.md` (eliminando la imagen previa generada con IA).
+
+---
+
+## Entrada 31 — Documentación integral de APIs RESTful (`docs/API_Reference.md`)
+
+**Fecha:** 2026-11-30  
+**Alcance:** Documentación (`docs/API_Reference.md`, `README.md`).
+
+### Qué se creó y modificó
+- **`docs/API_Reference.md`:** documentación completa de los **5 módulos y 23 endpoints** de `TecNM.Api` verificados directo sobre los controladores y DTOs:
+  - Arquitectura Front ↔ Nginx ↔ Backend ↔ PostgreSQL (con diagrama Mermaid), URLs base (`6050` / `6060`), política de borrado lógico y tabla de códigos HTTP (`200`, `201`, `400`, `404`, `409`).
+  - Tablas detalladas de endpoints, parámetros query, reglas de negocio y contratos JSON para `/api/health` (1), `/api/books` (13), `/api/circulation` (4), `/api/attendance` (4) y `/api/dashboard` (1).
+  - Ejemplos listos para probar con PowerShell (`Invoke-RestMethod`).
+- **`README.md`:** se enlazó `docs/API_Reference.md` en la sección de endpoints y en el árbol de carpetas.
 
 
 
