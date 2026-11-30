@@ -665,18 +665,112 @@ Quien entra a la biblioteca como visita no necesariamente solicita préstamo de 
 ## Entrada 29 — Dashboard General conectado a PostgreSQL mediante API RESTful (`/api/dashboard`)
 
 **Fecha:** 2026-11-29  
-**Alcance:** Backend (`backend/Features/Dashboard/*`, `Program.cs`), Frontend (`dashboardApi.ts`, `DashboardView.vue`) y Documentación (`docs/API_Dashboard.md`).
+**Alcance:** Backend (`backend/Features/Dashboard/*`, `Program.cs`), Frontend (`dashboardApi.ts`, `DashboardView.vue`) y Documentación (`docs/API_Dashboard.md` + especificación completa integrada abajo).
 
 ### Qué se creó y modificó
 - **Backend (.NET 10 / EF Core):**
-  - Nuevos archivos `DashboardDtos.cs`, `DashboardService.cs` (`IDashboardService` registrado en `Program.cs`) y `DashboardController.cs` con comentarios XML completos y atributos `[ProducesResponseType]`.
-  - Endpoint `GET /api/dashboard?period=Hoy|Semanal|Mensual|Ciclo` que consolida en una sola petición RESTful: Total Acervo (`Book`), Visitas del periodo (`Visit`), Préstamos Activos y Tasa de Devolución (`Loan`), Afluencia Semanal por Turno (`Matutino`/`Vespertino` + pico real), Préstamos y Consulta por Carrera (`Major` + `Loan` + `Visit`), Top 5 libros más solicitados y Distribución por Género.
-- **Documentación RESTful (`docs/API_Dashboard.md`):**
-  - Especificación de endpoint, parámetros query, ejemplos `curl`, códigos de respuesta (`200`, `400`), esquema completo de `DashboardSummaryDto` y justificación técnica frente a los endpoints operativos existentes.
+  - Nuevos archivos `DashboardDtos.cs`, `DashboardService.cs` (`IDashboardService` registrado en `Program.cs`) y `DashboardController.cs` con comentarios XML y atributos `[ProducesResponseType]`.
 - **Frontend (`dashboardApi.ts`, `DashboardView.vue`):**
-  - Se eliminó el texto *"Resumen ejecutivo de acervo, circulación y afluencia semestral (Ago - Dic 2026)."*.
-  - Se reemplazaron los datos estáticos (`SNAPSHOTS`) por llamadas reales a `GET /api/dashboard?period=...` con `AbortController`, escala dinámica en el eje Y de la gráfica semanal, estados vacíos limpios y exportación CSV con datos reales.
+  - Se eliminó el subtítulo *"Resumen ejecutivo de acervo, circulación y afluencia semestral (Ago - Dic 2026)."*.
+  - Se eliminaron los datos estáticos (`SNAPSHOTS`) y se conectó todo el Dashboard a `GET /api/dashboard?period=...` con `AbortController`, escala dinámica en el eje Y de la gráfica semanal, estados vacíos limpios y exportación CSV real.
 - **Verificación:** `dotnet build` y `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
+---
+
+### Documentación Detallada de la API RESTful (`/api/dashboard`)
+
+#### 1. Arquitectura y separación Frontend / Backend
+El frontend Vue 3 **nunca se conecta directamente a PostgreSQL**. Toda comunicación ocurre por HTTP/JSON contra el backend C# (.NET 10) a través de Axios (`frontend/src/shared/api/http.ts` → `frontend/src/modules/dashboard/api/dashboardApi.ts`) y el proxy inverso Nginx:
+- **Vía Nginx (puerto público):** `http://localhost:6050/api/dashboard`
+- **Directo al backend .NET 10:** `http://localhost:6060/api/dashboard`
+- **Formato de intercambio:** `application/json` (UTF-8)
+
+#### 2. ¿Por qué un endpoint propio y no usar `/api/books`, `/api/attendance` y `/api/circulation`?
+Las APIs existentes devuelven listados operativos completos para cada módulo. Hacer 3 o 4 llamadas desde el Dashboard obligaría a transferir cientos de filas y agregar datos en el navegador. `GET /api/dashboard` ejecuta los cálculos en el servidor (EF Core `AsNoTracking()`) y entrega todo consolidado en **una sola petición HTTP ligera**.
+
+#### 3. Especificación del Endpoint
+
+| Propiedad | Valor |
+| :--- | :--- |
+| **Método HTTP** | `GET` |
+| **Ruta** | `/api/dashboard` |
+| **Controlador** | `backend/Features/Dashboard/DashboardController.cs` (`GetDashboard`) |
+| **Servicio** | `backend/Features/Dashboard/DashboardService.cs` (`GetSummaryAsync`) |
+| **Autenticación** | Delegada a `TecNM_LoginControl` (sin login local) |
+
+#### 4. Parámetros Query
+
+| Parámetro | Tipo | Requerido | Valor por defecto | Valores permitidos (no sensible a mayúsculas) | Ventana temporal aplicada (hora local Monclova) |
+| :--- | :--- | :---: | :---: | :--- | :--- |
+| `period` | `string` | No | `Ciclo` | `Hoy`, `Semanal`, `Mensual`, `Ciclo` | **Hoy:** día actual (`00:00` a `23:59`)<br>**Semanal:** últimos 7 días (`hoy - 6 días` a `hoy`)<br>**Mensual:** día 1 del mes actual a fin de mes<br>**Ciclo:** todos los registros activos del ciclo vigente |
+
+#### 5. Cómo probar y consumir la API
+
+- **Desde el navegador:**
+  Abrir directamente `http://localhost:6050/api/dashboard?period=Ciclo` (o `Hoy`, `Semanal`, `Mensual`).
+- **Desde PowerShell (`Invoke-RestMethod`):**
+  ```powershell
+  Invoke-RestMethod -Uri "http://localhost:6050/api/dashboard?period=Mensual" -Method Get | ConvertTo-Json -Depth 5
+  ```
+- **Desde `curl`:**
+  ```bash
+  curl -X GET "http://localhost:6050/api/dashboard?period=Semanal" -H "Accept: application/json"
+  ```
+- **Desde el Frontend Vue 3 (`dashboardApi.ts`):**
+  ```ts
+  const summary = await fetchDashboardSummary('Ciclo', controller.signal)
+  ```
+
+#### 6. Códigos de Respuesta HTTP
+
+| Código | Significado | Cuándo ocurre |
+| :---: | :--- | :--- |
+| `200 OK` | Éxito | Devuelve `DashboardSummaryDto` en JSON con todas las métricas calculadas. |
+| `400 Bad Request` | Parámetro inválido | `period` no es `Hoy`, `Semanal`, `Mensual` ni `Ciclo`. Devuelve `{ "message": "Periodo inválido. Valores permitidos: Hoy, Semanal, Mensual o Ciclo." }`. |
+
+#### 7. Ejemplo de Respuesta JSON (`200 OK`)
+
+```json
+{
+  "period": "Ciclo",
+  "visitsLabel": "Visitas del Ciclo",
+  "totalAcervo": 162,
+  "visits": 4,
+  "activeLoans": 19,
+  "returnRate": "13.6%",
+  "returnBadge": "En curso",
+  "peakText": "Viernes 10:00 hrs (2 visitas)",
+  "menCount": 3,
+  "womenCount": 1,
+  "weeklyBars": [
+    { "label": "Lun", "morning": 0, "afternoon": 0, "isPeak": false },
+    { "label": "Mar", "morning": 0, "afternoon": 0, "isPeak": false },
+    { "label": "Mié", "morning": 0, "afternoon": 0, "isPeak": false },
+    { "label": "Jue", "morning": 0, "afternoon": 0, "isPeak": false },
+    { "label": "Vie (Pico)", "morning": 2, "afternoon": 0, "isPeak": true }
+  ],
+  "careers": [
+    { "name": "Ing. Informática", "percent": 77, "loans": 15, "visits": 2, "color": "#1b396a" },
+    { "name": "Ing. Industrial", "percent": 23, "loans": 4, "visits": 1, "color": "#1b396a" }
+  ],
+  "topBooks": [
+    { "rank": 1, "title": "Estructura de datos con CyC++", "author": "Yedidyah L.", "loans": 3, "dewey": "005.73" }
+  ]
+}
+```
+
+#### 8. Diccionario de Campos y Reglas de Cálculo
+
+| Campo JSON | Origen en PostgreSQL | Regla de cálculo |
+| :--- | :--- | :--- |
+| `totalAcervo` | `Book` (`idStatus = B'1'`) | Conteo global de ejemplares activos (independiente del periodo). |
+| `visits` / `visitsLabel` | `Visit` (`idStatus = B'1'`) | Total de visitas dentro de la ventana de `period` y etiqueta dinámica (`Visitas de Hoy`, `Visitas de la Semana`, `Visitas del Mes`, `Visitas del Ciclo`). |
+| `activeLoans` | `Loan` (`idStatus = B'1'`) | Conteo global actual de préstamos sin devolver (`returnDate IS NULL`). |
+| `returnRate` / `returnBadge` | `Loan` del periodo | `(devueltos / total_préstamos_periodo) * 100` con 1 decimal (`"N/A"` si no hubo préstamos). Clasificación: `Óptimo` (≥90%), `Bueno` (≥75%), `Regular` (≥50%), `En curso` (<50%), `Sin préstamos` (0). |
+| `weeklyBars` / `peakText` | `Visit` del periodo | Agrupa por día de semana (`Lun`–`Vie`, agregando `Sáb`/`Dom` si tienen registros) y separa `Matutino` vs `Vespertino`. Marca `isPeak = true` en el día con más visitas y calcula la hora pico. |
+| `careers` | `Major` + `Visit` + `Loan` | Lista todas las carreras activas de `Major`, suma `visits` (`Visit.major_id`) + `loans` (normalizando `Borrower.major` al catálogo oficial), ordena de mayor a menor y calcula `percent`. |
+| `topBooks` | `Loan` + `Book` del periodo | Agrupa préstamos por título/autor/Dewey y devuelve el Top 5 ordenado descendentemente (`rank` 1 a 5). |
+| `menCount` / `womenCount` | `Visit` del periodo | Conteo de visitas con `gender = 'Masculino'` y `gender = 'Femenino'`. |
 
 
 
