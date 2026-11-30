@@ -789,7 +789,6 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - Stack tecnológico por capa, tabla resumen de endpoints RESTful y enlaces a `docs/API_Dashboard.md` y `docs/Bitácora Odeth.md`.
   - Dos diagramas incrustados con **Mermaid**: arquitectura de contenedores/flujo RESTful y modelo Entidad-Relación (3FN) fiel a `database.sql`.
   - Guía de prerrequisitos, configuración de `.env`, comandos de Docker Compose, puertos, árbol real de carpetas, créditos institucionales y licencia.
-  - Se agregó el banner fotográfico de biblioteca desde Unsplash (`p-diyGc2ldk`) debajo del título principal de `README.md` (eliminando la imagen previa generada con IA).
 
 ---
 
