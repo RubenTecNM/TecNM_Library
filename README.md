@@ -2,7 +2,7 @@
 
 # 📚 TecNM Library — Sistema de Gestión Bibliotecaria
 
-<img src="docs/assets/library-banner.jpg" alt="Banner ilustrado Biblioteca TecNM Campus Monclova" width="100%" />
+<img src="https://unsplash.com/photos/p-diyGc2ldk/download?w=1200" alt="Biblioteca TecNM Campus Monclova — Foto por Peter Barrett Bryan en Unsplash" width="100%" />
 
 **Tecnológico Nacional de México • Campus Monclova**
 
