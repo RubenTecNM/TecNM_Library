@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import ThemeToggleButton from '../../shared/components/ThemeToggleButton.vue'
 import { useTheme } from '../../shared/composables/useTheme'
+import tecnmIsologo from '../../shared/assets/tecnm-isologo.svg'
 
 interface NavItem {
   label: string
@@ -71,16 +72,17 @@ onBeforeUnmount(() => {
     <!-- Barra superior móvil (< lg) -->
     <div class="lg:hidden sticky top-0 z-40 bg-primary text-on-primary px-4 py-3 flex items-center justify-between shadow-md">
       <div class="flex items-center gap-2.5">
-        <div class="w-9 h-9 rounded-lg bg-secondary flex items-center justify-center text-on-secondary font-headline-sm font-bold shadow-sm">
-          TN
-        </div>
-        <div class="flex flex-col">
-          <span class="font-headline-sm text-sm font-bold text-on-primary leading-tight">
-            Tec Monclova
-          </span>
-          <span class="font-label-sm text-[10px] text-primary-fixed-dim uppercase tracking-wider">
-            Sistema Bibliotecario
-          </span>
+        <img
+          :src="tecnmIsologo"
+          alt="Tecnológico Nacional de México"
+          class="h-9 w-auto object-contain shrink-0"
+        >
+        <div
+          class="flex flex-col items-center text-center text-on-primary uppercase font-bold leading-[1.15] tracking-[0.02em]"
+          style="font-family: 'Century Gothic', 'Jost', sans-serif;"
+        >
+          <span class="text-[11px] whitespace-nowrap">TECNOLÓGICO</span>
+          <span class="text-[11px] whitespace-nowrap">NACIONAL DE MÉXICO</span>
         </div>
       </div>
       <div class="flex items-center gap-2">
@@ -113,17 +115,18 @@ onBeforeUnmount(() => {
       ]"
     >
       <div class="flex flex-col gap-space-lg">
-        <div class="flex items-center gap-space-sm pb-space-md border-b border-on-primary/10">
-          <div class="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center text-on-secondary font-headline-sm font-bold shadow-sm">
-            TN
-          </div>
-          <div class="flex flex-col">
-            <span class="font-headline-sm text-headline-sm font-bold text-on-primary leading-tight tracking-tight">
-              Tec Monclova
-            </span>
-            <span class="font-label-sm text-label-sm text-primary-fixed-dim uppercase tracking-wider">
-              TecNM • Sistema Bibliotecario
-            </span>
+        <div class="flex items-center justify-center gap-3 pb-space-md border-b border-on-primary/10">
+          <img
+            :src="tecnmIsologo"
+            alt="Tecnológico Nacional de México"
+            class="h-12 w-auto object-contain shrink-0"
+          >
+          <div
+            class="flex flex-col items-center text-center text-on-primary uppercase font-bold leading-[1.18] tracking-[0.02em]"
+            style="font-family: 'Century Gothic', 'Jost', sans-serif;"
+          >
+            <span class="text-[13px] whitespace-nowrap">TECNOLÓGICO</span>
+            <span class="text-[13px] whitespace-nowrap">NACIONAL DE MÉXICO</span>
           </div>
         </div>
 
