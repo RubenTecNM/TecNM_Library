@@ -29,7 +29,7 @@ interface ServiceOption {
 interface VisitorRoleOption {
   name: VisitorRoleType
   icon: string
-  tagClass: string
+  colorClass: string
 }
 
 interface VisitRecord {
@@ -47,11 +47,78 @@ interface VisitRecord {
   isNew?: boolean
 }
 
+interface PadronEntry {
+  matricula: string
+  correo: string
+  nombre: string
+  carrera: string
+  majorId: number | null
+  genero: GenderType
+  rol: VisitorRoleType
+}
+
+const PADRON_TECNM: Record<string, PadronEntry> = {
+  '21050842': {
+    matricula: '21050842',
+    correo: 'c.mendoza@monclova.tecnm.mx',
+    nombre: 'Carlos Alberto Mendoza Rivas',
+    carrera: 'Ing. Informática',
+    majorId: 1,
+    genero: 'Masculino',
+    rol: 'Alumno',
+  },
+  'c.mendoza@monclova.tecnm.mx': {
+    matricula: '21050842',
+    correo: 'c.mendoza@monclova.tecnm.mx',
+    nombre: 'Carlos Alberto Mendoza Rivas',
+    carrera: 'Ing. Informática',
+    majorId: 1,
+    genero: 'Masculino',
+    rol: 'Alumno',
+  },
+  'docente.rh@monclova.tecnm.mx': {
+    matricula: 'DOC-0841',
+    correo: 'docente.rh@monclova.tecnm.mx',
+    nombre: 'Ing. Roberto Hernández D.',
+    carrera: 'Informática / Docente Titular',
+    majorId: null,
+    genero: 'Masculino',
+    rol: 'Docente',
+  },
+  'doc-0841': {
+    matricula: 'DOC-0841',
+    correo: 'docente.rh@monclova.tecnm.mx',
+    nombre: 'Ing. Roberto Hernández D.',
+    carrera: 'Informática / Docente Titular',
+    majorId: null,
+    genero: 'Masculino',
+    rol: 'Docente',
+  },
+  '21570389': {
+    matricula: '21570389',
+    correo: 'ana.garza@monclova.tecnm.mx',
+    nombre: 'Ana Sofía Garza V.',
+    carrera: 'Ing. Informática',
+    majorId: 1,
+    genero: 'Femenino',
+    rol: 'Alumno',
+  },
+  '22570014': {
+    matricula: '22570014',
+    correo: 'luis.ramos@monclova.tecnm.mx',
+    nombre: 'Luis Fernando Ramos P.',
+    carrera: 'Ing. en Gestión Empresarial',
+    majorId: 2,
+    genero: 'Masculino',
+    rol: 'Alumno',
+  },
+}
+
 const VISITOR_ROLE_OPTIONS: VisitorRoleOption[] = [
-  { name: 'Alumno', icon: 'school', tagClass: 'text-primary' },
-  { name: 'Docente', icon: 'badge', tagClass: 'text-amber-900' },
-  { name: 'Administrativo', icon: 'corporate_fare', tagClass: 'text-slate-800' },
-  { name: 'Otro', icon: 'person_outline', tagClass: 'text-on-surface-variant' },
+  { name: 'Alumno', icon: 'school', colorClass: 'text-[#1B396A]' },
+  { name: 'Docente', icon: 'badge', colorClass: 'text-[#C5A059]' },
+  { name: 'Administrativo', icon: 'corporate_fare', colorClass: 'text-slate-600' },
+  { name: 'Otro', icon: 'person_outline', colorClass: 'text-slate-600' },
 ]
 
 const VISITOR_ROLE_META: Record<VisitorRoleType, VisitorRoleOption> = Object.fromEntries(
@@ -98,8 +165,8 @@ const SERVICE_OPTIONS: ServiceOption[] = [
     id: 6,
     name: 'Otra',
     icon: 'more_horiz',
-    badgeClass: 'bg-surface-container text-on-surface',
-    dotClass: 'bg-primary',
+    badgeClass: 'bg-slate-100 text-slate-700',
+    dotClass: 'bg-[#1B396A]',
   },
 ]
 
@@ -116,11 +183,6 @@ const SERVICE_ID_BY_NAME: Record<ServiceType, number> = {
   Otra: 6,
 }
 
-const GENDER_OPTIONS: { name: GenderType; icon: string }[] = [
-  { name: 'Masculino', icon: 'male' },
-  { name: 'Femenino', icon: 'female' },
-]
-
 const DEFAULT_MAJORS: MajorApiDto[] = [
   { id: 1, name: 'Ing. Informática' },
   { id: 2, name: 'Ing. en Gestión Empresarial' },
@@ -130,6 +192,12 @@ const DEFAULT_MAJORS: MajorApiDto[] = [
   { id: 6, name: 'Ing. Industrial' },
   { id: 7, name: 'Ing. Electrónica' },
 ]
+
+/** De 7:00 AM a 2:59 PM es Matutino; a partir de 3:00 PM (15:00) es Vespertino. */
+function calculateShiftByTime(date = new Date()): ShiftType {
+  const hour = date.getHours()
+  return hour >= 7 && hour < 15 ? 'Matutino' : 'Vespertino'
+}
 
 function toLocalIsoDate(date: Date): string {
   const year = date.getFullYear()
@@ -149,6 +217,14 @@ function formatDisplayDate(isoDate: string): string {
   const [y, m, d] = isoDate.split('-')
   if (!y || !m || !d) return isoDate
   return `${d}/${m}/${y}`
+}
+
+function formatLongSpanishDate(date = new Date()): string {
+  const months = [
+    'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+    'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+  ]
+  return `${date.getDate()} de ${months[date.getMonth()]}, ${date.getFullYear()}`
 }
 
 function formatTime12h(date: Date): string {
@@ -221,7 +297,8 @@ function mapApiVisit(dto: VisitApiDto): VisitRecord {
   }
 }
 
-const todayIso = toLocalIsoDate(new Date())
+const nowDate = new Date()
+const todayIso = toLocalIsoDate(nowDate)
 
 const visits = ref<VisitRecord[]>([])
 const usingApiData = ref(false)
@@ -229,22 +306,99 @@ const isLoadingVisits = ref(false)
 const isSubmitting = ref(false)
 const deletingVisitId = ref<number | null>(null)
 const apiError = ref('')
-const borrowerValidationError = ref('')
 
 const majors = ref<MajorApiDto[]>([...DEFAULT_MAJORS])
+const padronSearchInput = ref('')
+const currentDateLabel = ref(formatLongSpanishDate(nowDate))
+const autoShift = ref<ShiftType>(calculateShiftByTime(nowDate))
 
 const form = reactive({
   dateIso: todayIso,
-  shift: 'Matutino' as ShiftType,
-  visitorInput: '',
+  visitorName: 'Carlos Alberto Mendoza Rivas',
   visitorRole: 'Alumno' as VisitorRoleType,
   gender: 'Masculino' as GenderType,
   majorId: 1 as number | null,
+  majorLabel: 'Ing. Informática',
   service: 'Presencial' as ServiceType,
   note: '',
 })
 
 const isMajorDisabled = computed(() => form.visitorRole !== 'Alumno')
+
+// Refresh autoShift periodically so it always matches real clock
+let shiftTimer: ReturnType<typeof setInterval> | null = null
+
+function refreshAutoClockAndShift() {
+  const now = new Date()
+  form.dateIso = toLocalIsoDate(now)
+  currentDateLabel.value = formatLongSpanishDate(now)
+  autoShift.value = calculateShiftByTime(now)
+}
+
+function applyPadronUser(user: PadronEntry) {
+  form.visitorName = user.nombre
+  form.majorLabel = user.carrera
+  form.majorId = user.majorId
+  form.gender = user.genero
+  form.visitorRole = user.rol
+  refreshAutoClockAndShift()
+}
+
+function consultarPadron() {
+  const query = padronSearchInput.value.trim()
+  if (!query) {
+    showToast('Consulta de Padrón', 'Por favor ingrese una matrícula o correo institucional.')
+    return
+  }
+
+  const clean = query.toLowerCase()
+  const match =
+    PADRON_TECNM[clean] ??
+    Object.values(PADRON_TECNM).find(
+      (entry) =>
+        entry.matricula.toLowerCase() === clean ||
+        entry.correo.toLowerCase() === clean ||
+        entry.nombre.toLowerCase().includes(clean),
+    )
+
+  if (match) {
+    applyPadronUser(match)
+    showToast('Registro de Asistencia', `Usuario validado: ${match.nombre} (${match.rol})`)
+    return
+  }
+
+  // Fallback for real visitors not in demo dictionary
+  const existingVisit = visits.value.find((v) => v.nombre.toLowerCase().includes(clean))
+  if (existingVisit) {
+    applyPadronUser({
+      matricula: query.toUpperCase(),
+      correo: '',
+      nombre: existingVisit.nombre,
+      carrera: existingVisit.carrera,
+      majorId: existingVisit.majorId,
+      genero: existingVisit.genero,
+      rol: existingVisit.tipo,
+    })
+    showToast('Registro de Asistencia', `Usuario validado: ${existingVisit.nombre} (${existingVisit.tipo})`)
+    return
+  }
+
+  applyPadronUser({
+    matricula: query.toUpperCase(),
+    correo: '',
+    nombre: query,
+    carrera: 'Visitante Externo / Comunidad',
+    majorId: null,
+    genero: 'Masculino',
+    rol: 'Otro',
+  })
+  showToast('Registro de Asistencia', `Registro preparado para: ${query}`)
+}
+
+function cargarDemoUser(key: string) {
+  padronSearchInput.value = key
+  consultarPadron()
+}
 
 // Edit modal state
 const editModalOpen = ref(false)
@@ -265,7 +419,7 @@ const isEditMajorDisabled = computed(() => editForm.visitorRole !== 'Alumno')
 
 function openEditModal(visit: VisitRecord) {
   editForm.id = visit.id
-  editForm.dateDisplay = `${formatDisplayDate(visit.dateIso)} • ${visit.timeLabel}`
+  editForm.dateDisplay = formatDisplayDate(visit.dateIso)
   editForm.shift = visit.shift
   editForm.visitorName = visit.nombre
   editForm.visitorRole = visit.tipo
@@ -326,7 +480,7 @@ async function handleSaveEdit() {
     }
 
     editModalOpen.value = false
-    showToast('Visita actualizada', `Se actualizaron los datos de ${mapped.nombre}.`)
+    showToast('Registro actualizado', `Registro actualizado: ${mapped.nombre}`)
   } catch (error) {
     const serverMsg = axios.isAxiosError(error)
       ? (error.response?.data as { message?: string } | undefined)?.message
@@ -339,21 +493,18 @@ async function handleSaveEdit() {
 
 let visitsFetchController: AbortController | null = null
 
-// Period filters (default to current week so recent seeded visits are visible immediately)
 const filterFrom = ref(todayIso)
 const filterTo = ref(todayIso)
 const appliedFrom = ref(todayIso)
 const appliedTo = ref(todayIso)
 const activePreset = ref<FilterPreset>('hoy')
 
-// Pagination
 const pageSize = 6
 const currentPage = ref(1)
 
-// Toast notification
 const toastVisible = ref(false)
-const toastTitle = ref('Visita registrada exitosamente')
-const toastDetails = ref('Registro añadido a la bitácora institucional')
+const toastTitle = ref('Registro de Asistencia')
+const toastDetails = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 
 function showToast(title: string, details: string) {
@@ -369,13 +520,16 @@ function showToast(title: string, details: string) {
   }, 3500)
 }
 
-function selectVisitorRole(roleName: VisitorRoleType) {
-  form.visitorRole = roleName
-  if (roleName !== 'Alumno') {
-    form.majorId = null
-  } else if (form.majorId === null) {
-    form.majorId = majors.value[0]?.id ?? 1
-  }
+function selectService(serviceName: ServiceType) {
+  form.service = serviceName
+}
+
+function limpiarFormulario() {
+  padronSearchInput.value = ''
+  form.note = ''
+  selectService('Presencial')
+  refreshAutoClockAndShift()
+  showToast('Registro de Asistencia', 'Formulario restablecido.')
 }
 
 async function loadMajorsFromApi() {
@@ -383,21 +537,10 @@ async function loadMajorsFromApi() {
     const data = await fetchAttendanceMajors()
     if (data.length > 0) {
       majors.value = data
-      if (form.visitorRole === 'Alumno' && !data.some((m) => m.id === form.majorId)) {
-        form.majorId = data[0].id
-      }
     }
   } catch {
-    // Mantiene el catálogo local DEFAULT_MAJORS si el servidor no responde aún
+    // Mantiene catálogo local DEFAULT_MAJORS
   }
-}
-
-function selectGender(genderName: GenderType) {
-  form.gender = genderName
-}
-
-function selectService(serviceName: ServiceType) {
-  form.service = serviceName
 }
 
 async function loadVisitsFromApi() {
@@ -430,20 +573,17 @@ async function loadVisitsFromApi() {
 async function handleRegisterVisit() {
   if (isSubmitting.value) return
 
-  const cleanVisitorName = form.visitorInput.trim()
-  if (!cleanVisitorName) {
-    borrowerValidationError.value = 'Escribe el nombre del visitante antes de registrar.'
-    return
-  }
+  refreshAutoClockAndShift()
+  const cleanVisitorName = form.visitorName.trim()
+  if (!cleanVisitorName) return
 
   const now = new Date()
   const currentTodayIso = toLocalIsoDate(now)
-  form.dateIso = currentTodayIso
   const entryDate = buildEntryTimestamp(currentTodayIso, now)
   const serviceId = SERVICE_ID_BY_NAME[form.service]
+  const shiftForVisit = calculateShiftByTime(now)
 
   isSubmitting.value = true
-  borrowerValidationError.value = ''
   apiError.value = ''
 
   try {
@@ -454,7 +594,7 @@ async function handleRegisterVisit() {
       majorId: isMajorDisabled.value ? null : form.majorId,
       serviceId,
       entryDate,
-      shift: form.shift,
+      shift: shiftForVisit,
       notes: form.note.trim() || null,
     })
 
@@ -483,12 +623,7 @@ async function handleRegisterVisit() {
     }
 
     currentPage.value = 1
-    showToast(
-      'Visita registrada exitosamente',
-      `Registrado: ${mapped.nombre} (${mapped.servicio} - Turno ${mapped.shift})`,
-    )
-
-    form.visitorInput = ''
+    showToast('Registro de Asistencia', `Visita registrada: ${mapped.nombre} (${mapped.servicio})`)
     form.note = ''
   } catch (error) {
     const serverMsg = axios.isAxiosError(error)
@@ -515,7 +650,7 @@ async function handleDeleteVisit(visit: VisitRecord) {
     if (currentPage.value > totalPages.value) {
       currentPage.value = totalPages.value
     }
-    showToast('Registro anulado', `Se anuló la visita de ${visit.nombre}.`)
+    showToast('Registro de Asistencia', 'Registro eliminado de la bitácora activa.')
   } catch (error) {
     const serverMsg = axios.isAxiosError(error)
       ? (error.response?.data as { message?: string } | undefined)?.message
@@ -536,10 +671,7 @@ function applyDateFilter() {
   appliedTo.value = filterTo.value || todayIso
   currentPage.value = 1
   void loadVisitsFromApi()
-  showToast(
-    'Filtro aplicado',
-    `Mostrando visitas del ${formatDisplayDate(appliedFrom.value)} al ${formatDisplayDate(appliedTo.value)}.`,
-  )
+  showToast('Registro de Asistencia', `Filtro aplicado del ${appliedFrom.value} al ${appliedTo.value}`)
 }
 
 function setFilterPreset(preset: 'hoy' | 'semana' | 'mes') {
@@ -559,10 +691,7 @@ function setFilterPreset(preset: 'hoy' | 'semana' | 'mes') {
   appliedTo.value = filterTo.value
   currentPage.value = 1
   void loadVisitsFromApi()
-  showToast(
-    'Periodo actualizado',
-    `Consulta del ${formatDisplayDate(appliedFrom.value)} al ${formatDisplayDate(appliedTo.value)}.`,
-  )
+  showToast('Registro de Asistencia', `Filtro aplicado del ${appliedFrom.value} al ${appliedTo.value}`)
 }
 
 function onManualDateInput() {
@@ -581,12 +710,8 @@ const filteredVisits = computed(() => {
 })
 
 const totalCount = computed(() => filteredVisits.value.length)
-const matutinoCount = computed(
-  () => filteredVisits.value.filter((visit) => visit.shift === 'Matutino').length,
-)
-const vespertinoCount = computed(
-  () => filteredVisits.value.filter((visit) => visit.shift === 'Vespertino').length,
-)
+const matutinoCount = computed(() => filteredVisits.value.filter((visit) => visit.shift === 'Matutino').length)
+const vespertinoCount = computed(() => filteredVisits.value.filter((visit) => visit.shift === 'Vespertino').length)
 
 const totalPages = computed(() => Math.max(1, Math.ceil(filteredVisits.value.length / pageSize)))
 
@@ -595,15 +720,8 @@ const paginatedVisits = computed(() => {
   return filteredVisits.value.slice(start, start + pageSize)
 })
 
-const rangeStart = computed(() => {
-  if (filteredVisits.value.length === 0) return 0
-  return (currentPage.value - 1) * pageSize + 1
-})
-
-const rangeEnd = computed(() =>
-  Math.min(currentPage.value * pageSize, filteredVisits.value.length),
-)
-
+const rangeStart = computed(() => (filteredVisits.value.length === 0 ? 0 : (currentPage.value - 1) * pageSize + 1))
+const rangeEnd = computed(() => Math.min(currentPage.value * pageSize, filteredVisits.value.length))
 const pageNumbers = computed(() => Array.from({ length: totalPages.value }, (_, idx) => idx + 1))
 
 function exportToCSV() {
@@ -621,9 +739,7 @@ function exportToCSV() {
   ])
 
   const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`
-  const csvContent =
-    '\uFEFF' +
-    [headers, ...rows].map((row) => row.map((cell) => escapeCsv(String(cell))).join(',')).join('\n')
+  const csvContent = '\uFEFF' + [headers, ...rows].map((row) => row.map((cell) => escapeCsv(String(cell))).join(',')).join('\n')
 
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
@@ -635,633 +751,573 @@ function exportToCSV() {
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
 
-  showToast('Reporte CSV generado', `Se exportaron ${filteredVisits.value.length} visitas del periodo.`)
+  showToast('Registro de Asistencia', `Generando reporte TecNM en formato CSV (${filteredVisits.value.length} visitas)...`)
+}
+
+function handleEscapeKey(event: KeyboardEvent) {
+  if (event.key === 'Escape' && editModalOpen.value) {
+    closeEditModal()
+  }
 }
 
 onMounted(() => {
+  refreshAutoClockAndShift()
+  shiftTimer = setInterval(refreshAutoClockAndShift, 30000)
   void loadMajorsFromApi()
   void loadVisitsFromApi()
+  window.addEventListener('keydown', handleEscapeKey)
 })
 
 onBeforeUnmount(() => {
   if (toastTimer !== null) clearTimeout(toastTimer)
+  if (shiftTimer !== null) clearInterval(shiftTimer)
   visitsFetchController?.abort()
+  window.removeEventListener('keydown', handleEscapeKey)
 })
 </script>
 
 <template>
-  <div class="attendance-page flex flex-col min-h-screen bg-background">
+  <div class="attendance-page flex flex-col min-h-screen bg-[#F4F6F9]">
     <InstitutionalHeader />
 
-    <main class="w-full flex-1 px-4 sm:px-space-xl py-space-lg bg-background">
-      <div class="flex flex-col w-full gap-space-lg">
-        <!-- Dynamic Notification Toast -->
-        <div
-          :class="[
-            'fixed top-6 right-4 sm:right-8 z-50 transition-all duration-300 ease-out flex items-center gap-space-md bg-primary text-on-primary px-space-lg py-space-md rounded-xl shadow-xl border-l-4 border-secondary-fixed max-w-md',
-            toastVisible
-              ? 'translate-y-0 opacity-100 pointer-events-auto'
-              : '-translate-y-24 opacity-0 pointer-events-none',
-          ]"
-          role="status"
-          aria-live="polite"
+    <main class="w-full flex-1 px-4 sm:px-8 py-6 flex flex-col gap-6">
+      <!-- Dynamic Notification Toast -->
+      <div
+        :class="[
+          'fixed top-6 right-4 sm:right-8 z-50 transition-all duration-300 ease-out flex items-center gap-3 bg-[#1B396A] text-white px-5 py-3.5 rounded-xl shadow-2xl border-l-4 border-[#C5A059] max-w-md',
+          toastVisible
+            ? 'translate-y-0 opacity-100 pointer-events-auto'
+            : '-translate-y-28 opacity-0 pointer-events-none',
+        ]"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="material-symbols-outlined text-[#D4B06A] text-[24px] shrink-0">verified</span>
+        <div class="flex flex-col min-w-0">
+          <span class="font-headline-sm text-sm font-semibold text-white">{{ toastTitle }}</span>
+          <span class="text-xs text-slate-200">{{ toastDetails }}</span>
+        </div>
+      </div>
+
+      <!-- Error Banner -->
+      <div
+        v-if="apiError"
+        class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3"
+        role="alert"
+      >
+        <span class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px]">error</span>
+          <span>{{ apiError }}</span>
+        </span>
+        <button
+          type="button"
+          class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 font-semibold transition-colors cursor-pointer"
+          @click="loadVisitsFromApi"
         >
-          <span class="material-symbols-outlined text-secondary-fixed text-[26px] shrink-0">check_circle</span>
-          <div class="flex flex-col min-w-0">
-            <span class="font-headline-sm text-headline-sm text-on-primary">{{ toastTitle }}</span>
-            <span class="font-body-sm text-body-sm text-primary-fixed truncate">{{ toastDetails }}</span>
+          Reintentar
+        </button>
+      </div>
+
+      <!-- Sección 1: Formulario 'Nueva Visita' -->
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden transition-colors">
+        <div class="bg-[#1B396A] px-6 py-3.5 flex items-center justify-between text-white border-b border-[#0F2548]">
+          <div class="flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-[#D4B06A] text-[22px]">how_to_reg</span>
+            <h2 class="font-headline-sm !text-base font-bold tracking-wide text-white">Nueva Visita</h2>
           </div>
         </div>
 
-        <!-- Header Banner Section -->
-        <section
-          class="flex flex-col md:flex-row md:items-center justify-between gap-space-md bg-surface-container-lowest p-space-lg rounded-xl shadow-sm"
-        >
-          <div class="flex items-center gap-space-md">
-            <div class="flex flex-col">
-              <div class="flex items-center gap-space-sm flex-wrap">
-                <span class="font-label-sm text-label-sm uppercase tracking-wider text-secondary font-bold">
-                  TecNM • Campus Monclova
+        <form class="p-6 flex flex-col gap-6" @submit.prevent="handleRegisterVisit">
+          <!-- Barra de Búsqueda de Usuario -->
+          <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <label class="text-sm font-semibold text-slate-800 flex items-center gap-1.5" for="padronSearchInput">
+                <span class="material-symbols-outlined text-[#1B396A] text-[18px]">badge</span>
+                <span>Buscar Usuario</span>
+              </label>
+              <span class="text-xs text-slate-400">Presiona Enter o clic en Consultar</span>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-stretch gap-2.5">
+              <div class="relative flex-1">
+                <span class="material-symbols-outlined absolute left-3.5 top-3 text-slate-400 text-[20px] pointer-events-none">
+                  search
+                </span>
+                <input
+                  id="padronSearchInput"
+                  v-model="padronSearchInput"
+                  autocomplete="off"
+                  class="w-full !h-11 !min-h-0 !pl-10 !pr-4 !py-0 !rounded-xl bg-white text-slate-800 text-sm border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A] focus:border-transparent transition-all"
+                  placeholder="Ingresa matrícula escolar o correo institucional (ej. 21050389 o docente.rh@monclova.tecnm.mx)..."
+                  type="text"
+                  @keydown.enter.prevent="consultarPadron"
+                />
+              </div>
+              <button
+                type="button"
+                class="h-11 px-5 rounded-xl bg-[#1B396A] hover:bg-[#0F2548] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98] shrink-0 cursor-pointer"
+                @click="consultarPadron"
+              >
+                <span class="material-symbols-outlined text-[19px]">person_search</span>
+                <span>Consultar</span>
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap pt-1 text-xs">
+              <button
+                type="button"
+                class="px-2.5 py-1 rounded-lg bg-white hover:bg-[#C5A059]/15 border border-slate-200 text-[#1B396A] font-medium transition-colors cursor-pointer"
+                @click="cargarDemoUser('21570389')"
+              >
+                21570389 (Alumna)
+              </button>
+            </div>
+          </div>
+
+          <!-- DATOS BLOQUEADOS / READONLY -->
+          <div class="att-grid-12">
+            <!-- 1. Fecha Actual -->
+            <div class="att-col-4 flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-slate-700 flex items-center justify-between" for="fechaInput">
+                <span class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">event</span>
+                  <span>Fecha Actual</span>
+                </span>
+                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
+                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
+                </span>
+              </label>
+              <div class="relative">
+                <input
+                  id="fechaInput"
+                  :value="currentDateLabel"
+                  class="w-full !h-11 !min-h-0 !px-3.5 !pr-10 !py-0 !rounded-xl bg-slate-100 text-slate-700 text-sm font-medium border border-slate-200 cursor-not-allowed select-none"
+                  readonly
+                  type="text"
+                />
+                <span class="material-symbols-outlined absolute right-3 top-3 text-slate-400 text-[18px] pointer-events-none">
+                  calendar_month
                 </span>
               </div>
-              <h2 class="font-headline-md !text-[22px] text-primary mt-0.5 font-semibold">
-                Registro de Asistencias y Visitas Diarias
-              </h2>
-              <p class="font-body-sm text-body-sm !text-on-surface-variant !max-w-none mt-0.5">
-                Control de afluencia, consulta en sala de lectura, módulos virtuales y aulas magnas.
-              </p>
             </div>
-          </div>
 
-          <div class="flex items-center gap-space-sm shrink-0 self-start md:self-auto">
-            <div class="flex items-center gap-space-xs bg-surface-container-low px-space-md py-space-sm rounded-lg">
-              <span class="material-symbols-outlined text-primary text-[20px]">calendar_today</span>
-              <div class="flex flex-col text-right">
-                <span class="font-label-sm text-label-sm text-on-surface-variant uppercase">Periodo Vigente</span>
-                <span class="font-label-lg text-label-lg text-primary font-bold">Ago - Dic 2026</span>
+            <!-- 2. Turno Asignado (Automático 7am-3pm Matutino / 3pm-10pm Vespertino, Bloqueado) -->
+            <div class="att-col-4 flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-slate-700 flex items-center justify-between" for="turnoInput">
+                <span class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">schedule</span>
+                  <span>Turno Asignado</span>
+                </span>
+                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
+                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
+                </span>
+              </label>
+              <div class="relative">
+                <input
+                  id="turnoInput"
+                  :value="autoShift"
+                  class="w-full !h-11 !min-h-0 !px-3.5 !pr-10 !py-0 !rounded-xl bg-slate-100 text-slate-700 text-sm font-medium border border-slate-200 cursor-not-allowed select-none"
+                  readonly
+                  disabled
+                  type="text"
+                  title="Calculado automáticamente: 7:00 AM - 2:59 PM Matutino, 3:00 PM - 10:00 PM Vespertino"
+                />
+                <span class="material-symbols-outlined absolute right-3 top-3 text-slate-400 text-[18px] pointer-events-none">
+                  timer
+                </span>
               </div>
             </div>
-          </div>
-        </section>
 
-        <!-- Error Banner -->
-        <div
-          v-if="apiError"
-          class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3"
-          role="alert"
-        >
-          <span class="flex items-center gap-2">
-            <span class="material-symbols-outlined text-[18px]">error</span>
-            <span>{{ apiError }}</span>
-          </span>
-          <button
-            type="button"
-            class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 font-semibold transition-colors"
-            @click="loadVisitsFromApi"
-          >
-            Reintentar
-          </button>
-        </div>
-
-        <!-- Top Section: 'Nueva Visita' Registration Form Card -->
-        <section class="bg-surface-container-lowest rounded-xl shadow-sm overflow-visible">
-          <div class="bg-primary-container px-space-lg py-space-md flex items-center justify-between text-on-primary rounded-t-xl">
-            <div class="flex items-center gap-space-sm">
-              <span class="material-symbols-outlined text-[22px]">how_to_reg</span>
-              <h3 class="font-headline-sm !text-[18px] text-on-primary tracking-wide font-semibold">
-                Nueva Visita
-              </h3>
-            </div>
-          </div>
-
-          <form class="p-space-lg flex flex-col gap-space-lg" @submit.prevent="handleRegisterVisit">
-            <!-- Row 1: Fecha & Turno -->
-            <div class="attendance-date-shift-grid">
-              <div class="attendance-col-fecha flex flex-col gap-space-xs">
-                <label
-                  class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5"
-                  for="fechaInput"
-                >
-                  <span class="material-symbols-outlined text-primary text-[18px]">event</span>
-                  Fecha:
-                </label>
-                <div class="relative">
-                  <input
-                    id="fechaInput"
-                    v-model="form.dateIso"
-                    :min="todayIso"
-                    :max="todayIso"
-                    disabled
-                    readonly
-                    tabindex="-1"
-                    class="w-full !h-11 !min-h-0 !px-space-md !py-0 !rounded-lg bg-slate-100 text-slate-600 font-body-md !text-[14px] cursor-not-allowed select-none border border-slate-200 pointer-events-none disabled:opacity-90"
-                    title="La fecha se asigna automáticamente al día actual"
-                    type="date"
-                  />
-                </div>
-              </div>
-
-              <div class="attendance-col-turno flex flex-col gap-space-xs">
-                <label
-                  class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5"
-                  for="turnoSelect"
-                >
-                  <span class="material-symbols-outlined text-primary text-[18px]">schedule</span>
-                  Turno:
-                </label>
-                <div class="relative">
-                  <select
-                    id="turnoSelect"
-                    v-model="form.shift"
-                    class="w-full !h-11 !min-h-0 !pl-space-md !pr-10 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary appearance-none cursor-pointer border border-transparent"
-                  >
-                    <option value="Matutino">Matutino</option>
-                    <option value="Vespertino">Vespertino</option>
-                  </select>
-                  <span
-                    class="material-symbols-outlined absolute right-3 top-3 text-on-surface-variant text-[20px] pointer-events-none"
-                  >
-                    expand_more
+            <!-- 3. Género Registrado -->
+            <div class="att-col-4 flex flex-col gap-1.5">
+              <span class="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                <span class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">wc</span>
+                  <span>Género Registrado</span>
+                </span>
+                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
+                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
+                </span>
+              </span>
+              <div class="flex items-center gap-2 h-11">
+                <div class="flex items-center justify-center gap-1.5 flex-1 h-full rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold cursor-not-allowed select-none">
+                  <span :class="['text-sm font-bold', form.gender === 'Femenino' ? 'text-rose-500' : 'text-[#1B396A]']">
+                    {{ form.gender === 'Femenino' ? '♀' : '♂' }}
+                  </span>
+                  <span :class="['font-semibold', form.gender === 'Femenino' ? 'text-rose-600' : 'text-[#1B396A]']">
+                    {{ form.gender }}
                   </span>
                 </div>
               </div>
             </div>
 
-            <!-- Row 2: Nombre del Visitante -->
-            <div class="flex flex-col gap-space-xs">
-              <label
-                class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5"
-                for="usuarioSearchInput"
-              >
-                <span class="material-symbols-outlined text-primary text-[18px]">person</span>
-                Nombre del Visitante:
+            <!-- 4. Nombre del Visitante -->
+            <div class="att-col-6 flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-slate-700 flex items-center justify-between" for="nombreVisitanteInput">
+                <span class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">person</span>
+                  <span>Nombre del Visitante</span>
+                </span>
+                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
+                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
+                </span>
               </label>
-
               <div class="relative">
                 <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                  <span class="material-symbols-outlined text-primary text-[20px]">badge</span>
+                  <span class="material-symbols-outlined text-slate-400 text-[18px]">verified_user</span>
                 </div>
                 <input
-                  id="usuarioSearchInput"
-                  v-model="form.visitorInput"
-                  autocomplete="off"
-                  class="w-full !h-11 !min-h-0 !pl-11 !pr-4 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary shadow-inner border border-transparent"
-                  placeholder="Ej. Juan Carlos Pérez Morales"
-                  maxlength="150"
+                  id="nombreVisitanteInput"
+                  :value="form.visitorName"
+                  class="w-full !h-11 !min-h-0 !pl-10 !pr-4 !py-0 !rounded-xl bg-slate-100 text-slate-800 text-sm font-semibold border border-slate-200 cursor-not-allowed select-none"
+                  readonly
                   required
                   type="text"
-                  @input="borrowerValidationError = ''"
                 />
               </div>
-
-              <p
-                v-if="borrowerValidationError"
-                class="font-body-sm text-xs !text-error !max-w-none mt-0.5 flex items-center gap-1"
-                role="alert"
-              >
-                <span class="material-symbols-outlined text-[15px]">warning</span>
-                <span>{{ borrowerValidationError }}</span>
-              </p>
             </div>
 
-            <!-- Row 2.2: Género y Carrera / Área -->
-            <div class="attendance-date-shift-grid">
-              <div class="attendance-col-fecha flex flex-col gap-space-xs">
-                <label
-                  class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5"
-                  for="carreraSelect"
-                >
-                  <span class="material-symbols-outlined text-primary text-[18px]">school</span>
-                  Carrera:
-                </label>
-                <div class="relative">
-                  <select
-                    id="carreraSelect"
-                    v-model="form.majorId"
-                    :disabled="isMajorDisabled"
-                    class="w-full !h-11 !min-h-0 !pl-space-md !pr-10 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary appearance-none cursor-pointer border border-transparent disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-surface-container"
-                  >
-                    <option v-if="isMajorDisabled" :value="null">No aplica</option>
-                    <option v-for="majorOption in majors" :key="majorOption.id" :value="majorOption.id">
-                      {{ majorOption.name }}
-                    </option>
-                  </select>
-                  <span
-                    class="material-symbols-outlined absolute right-3 top-3 text-on-surface-variant text-[20px] pointer-events-none"
-                  >
-                    expand_more
-                  </span>
-                </div>
-              </div>
-
-              <div class="attendance-col-turno flex flex-col gap-space-xs">
-                <span class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-primary text-[18px]">wc</span>
-                  Género:
+            <!-- 5. Carrera / Adscripción -->
+            <div class="att-col-3 flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-slate-700 flex items-center justify-between" for="carreraInput">
+                <span class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">school</span>
+                  <span>Carrera / Adscripción</span>
                 </span>
-                <div class="flex flex-wrap gap-2">
-                  <button
-                    v-for="genderOption in GENDER_OPTIONS"
-                    :key="genderOption.name"
-                    type="button"
-                    :class="[
-                      'flex-1 !h-11 px-4 rounded-lg font-label-lg text-label-lg font-medium transition-all flex items-center justify-center gap-1.5',
-                      form.gender === genderOption.name
-                        ? 'shadow-md bg-primary text-on-primary'
-                        : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high',
-                    ]"
-                    @click="selectGender(genderOption.name)"
-                  >
-                    <span class="material-symbols-outlined text-[18px]">{{ genderOption.icon }}</span>
-                    <span>{{ genderOption.name }}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Row 2.5: Tipo de Visitante -->
-            <div class="flex flex-col gap-space-xs">
-              <span class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5">
-                <span class="material-symbols-outlined text-primary text-[18px]">assignment_ind</span>
-                Tipo de Visitante:
-              </span>
-              <div class="flex flex-wrap gap-2.5 pt-1">
-                <button
-                  v-for="roleOption in VISITOR_ROLE_OPTIONS"
-                  :key="roleOption.name"
-                  type="button"
-                  :class="[
-                    'px-4 py-2 rounded-lg font-label-lg text-label-lg font-medium transition-all flex items-center gap-2',
-                    form.visitorRole === roleOption.name
-                      ? 'shadow-md bg-primary text-on-primary'
-                      : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high',
-                  ]"
-                  @click="selectVisitorRole(roleOption.name)"
-                >
-                  <span class="material-symbols-outlined text-[18px]">{{ roleOption.icon }}</span>
-                  <span>{{ roleOption.name }}</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- Row 3: Servicio / Motivo -->
-            <div class="flex flex-col gap-space-xs">
-              <span class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5">
-                <span class="material-symbols-outlined text-primary text-[18px]">category</span>
-                Servicio / Motivo:
-              </span>
-              <div class="flex flex-wrap gap-2.5 pt-1">
-                <button
-                  v-for="option in SERVICE_OPTIONS"
-                  :key="option.name"
-                  type="button"
-                  :class="[
-                    'px-5 py-2.5 rounded-lg font-label-lg text-label-lg font-medium transition-all flex items-center gap-2',
-                    form.service === option.name
-                      ? 'shadow-md bg-primary text-on-primary'
-                      : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high',
-                  ]"
-                  @click="selectService(option.name)"
-                >
-                  <span class="material-symbols-outlined text-[18px]">{{ option.icon }}</span>
-                  <span>{{ option.name }}</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- Row 4: Nota / Observaciones -->
-            <div class="flex flex-col gap-space-xs">
-              <label
-                class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1.5"
-                for="notaObservacionInput"
-              >
-                <span class="material-symbols-outlined text-primary text-[18px]">notes</span>
-                Nota / Observaciones:
+                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
+                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
+                </span>
               </label>
-              <div class="relative">
+              <input
+                id="carreraInput"
+                :value="form.majorLabel"
+                class="w-full !h-11 !min-h-0 !px-3.5 !py-0 !rounded-xl bg-slate-100 text-slate-700 text-sm font-medium border border-slate-200 cursor-not-allowed select-none"
+                readonly
+                type="text"
+              />
+            </div>
+
+            <!-- 6. Tipo de Visitante -->
+            <div class="att-col-3 flex flex-col gap-1.5">
+              <span class="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                <span class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">assignment_ind</span>
+                  <span>Tipo de Visitante</span>
+                </span>
+                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
+                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
+                </span>
+              </span>
+              <div class="flex items-center justify-center gap-2 h-11 px-3.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold cursor-not-allowed select-none">
+                <span :class="['material-symbols-outlined text-[18px]', VISITOR_ROLE_META[form.visitorRole].colorClass]">
+                  {{ VISITOR_ROLE_META[form.visitorRole].icon }}
+                </span>
+                <span :class="['font-bold', VISITOR_ROLE_META[form.visitorRole].colorClass]">
+                  {{ form.visitorRole }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Campos de Selección Manual -->
+          <div class="border-t border-slate-200 pt-5 flex flex-col gap-5">
+            <div class="flex flex-col gap-2">
+              <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[#1B396A] text-[18px]">category</span>
+                <span>Servicio / Motivo</span>
+              </span>
+              <div class="flex flex-wrap gap-2.5 pt-0.5">
+                <button
+                  v-for="srv in SERVICE_OPTIONS"
+                  :key="srv.id"
+                  type="button"
+                  :class="[
+                    'px-4 py-2.5 rounded-xl text-xs transition-all flex items-center gap-2 cursor-pointer',
+                    form.service === srv.name
+                      ? 'font-semibold shadow-sm bg-[#1B396A] text-white ring-2 ring-[#C5A059]'
+                      : 'font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200',
+                  ]"
+                  @click="selectService(srv.name)"
+                >
+                  <span class="material-symbols-outlined text-[18px]">{{ srv.icon }}</span>
+                  <span>{{ srv.name }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label class="text-xs font-bold text-slate-800 flex items-center gap-1.5" for="notaObservacionInput">
+                <span class="material-symbols-outlined text-[#1B396A] text-[18px]">notes</span>
+                <span>Nota / Observaciones</span>
+              </label>
+              <input
+                id="notaObservacionInput"
+                v-model="form.note"
+                autocomplete="off"
+                class="w-full !h-11 !min-h-0 !px-4 !py-0 !rounded-xl bg-white text-slate-800 text-sm border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A] shadow-sm transition-all"
+                placeholder="Ej. Préstamo de equipo, consulta específica de tesis, solicitud de cubículo..."
+                type="text"
+              />
+            </div>
+
+            <div class="flex items-center gap-3 pt-2">
+              <button
+                type="submit"
+                :disabled="isSubmitting"
+                class="flex-1 h-12 rounded-xl bg-[#1B396A] hover:bg-[#0F2548] text-white font-headline-sm text-sm font-bold shadow-md flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer disabled:opacity-60"
+              >
+                <span class="material-symbols-outlined text-[20px] text-[#D4B06A]">how_to_reg</span>
+                <span>{{ isSubmitting ? 'Registrando...' : 'Registrar Visita' }}</span>
+              </button>
+              <button
+                type="button"
+                class="px-5 h-12 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs border border-slate-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                @click="limpiarFormulario"
+              >
+                <span class="material-symbols-outlined text-[18px]">restart_alt</span>
+                <span>Limpiar campos</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- Sección 2: Historial de Visitas Registradas -->
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden flex flex-col gap-5 p-6 transition-colors">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-[#1B396A] text-[24px]">history</span>
+              <h3 class="font-headline-sm !text-xl font-bold text-slate-900">Historial de Visitas Registradas</h3>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Auditoría en tiempo real para acreditaciones y reportes del Tecnológico de Monclova.
+            </p>
+          </div>
+
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <div class="bg-slate-50 px-3.5 py-2 rounded-xl flex items-center gap-2 border border-slate-200">
+              <span class="text-[11px] text-slate-500 uppercase font-bold">Total periodo</span>
+              <span class="text-base font-bold text-[#1B396A]">{{ totalCount }}</span>
+            </div>
+            <div class="bg-slate-50 px-3.5 py-2 rounded-xl flex items-center gap-2 border border-slate-200">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+              <span class="text-[11px] text-slate-500 uppercase font-bold">Matutino</span>
+              <span class="text-base font-bold text-slate-800">{{ matutinoCount }}</span>
+            </div>
+            <div class="bg-slate-50 px-3.5 py-2 rounded-xl flex items-center gap-2 border border-slate-200">
+              <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+              <span class="text-[11px] text-slate-500 uppercase font-bold">Vespertino</span>
+              <span class="text-base font-bold text-slate-800">{{ vespertinoCount }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Barra de Filtros de Periodo -->
+        <div class="bg-slate-50 p-4 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 border border-slate-200">
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs text-[#1B396A] font-bold flex items-center gap-1 shrink-0">
+                <span class="material-symbols-outlined text-[17px]">date_range</span>
+                <span>Periodo de consulta</span>
+              </span>
+              <div class="flex items-center gap-1.5">
                 <input
-                  id="notaObservacionInput"
-                  v-model="form.note"
-                  autocomplete="off"
-                  class="w-full !h-11 !min-h-0 !px-space-md !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-md !text-[14px] focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary shadow-inner border border-transparent"
-                  placeholder="Ej. Préstamo de equipo, consulta específica de tesis, etc. (Opcional)"
-                  type="text"
+                  v-model="filterFrom"
+                  class="h-9 px-3 rounded-lg bg-white text-slate-800 text-xs border border-slate-300 focus:outline-none focus:ring-1 focus:ring-[#1B396A]"
+                  type="date"
+                  @change="onManualDateInput"
+                />
+                <span class="text-xs text-slate-500">al</span>
+                <input
+                  v-model="filterTo"
+                  class="h-9 px-3 rounded-lg bg-white text-slate-800 text-xs border border-slate-300 focus:outline-none focus:ring-1 focus:ring-[#1B396A]"
+                  type="date"
+                  @change="onManualDateInput"
                 />
               </div>
-            </div>
-
-            <!-- Main Action Submit Button -->
-            <div>
               <button
-                class="w-full h-12 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm font-semibold shadow-md flex items-center justify-center gap-space-sm transition-all duration-150 transform active:scale-[0.99] disabled:opacity-60"
-                :disabled="isSubmitting"
-                type="submit"
-              >
-                <span class="material-symbols-outlined text-[22px]">
-                  {{ isSubmitting ? 'progress_activity' : 'how_to_reg' }}
-                </span>
-                <span>{{ isSubmitting ? 'Registrando visita...' : 'Registrar Visita' }}</span>
-              </button>
-            </div>
-          </form>
-        </section>
-
-        <!-- Bottom Section: 'Historial de Visitas Registradas' -->
-        <section class="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden flex flex-col gap-space-md p-space-lg">
-          <!-- Table Header & Metric Chips Row -->
-          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
-            <div>
-              <div class="flex items-center gap-space-sm">
-                <span class="material-symbols-outlined text-primary text-[24px]">history</span>
-                <h3 class="font-headline-md !text-[22px] text-primary font-semibold">
-                  Historial de Visitas Registradas
-                </h3>
-              </div>
-              <p class="font-body-sm text-body-sm !text-on-surface-variant !max-w-none mt-0.5">
-                Auditoría en tiempo real para acreditaciones y reportes del Tecnológico de Monclova.
-              </p>
-            </div>
-
-            <!-- Metric Pills -->
-            <div class="flex items-center gap-space-sm flex-wrap">
-              <div class="bg-surface-container-low px-space-md py-2 rounded-lg flex items-center gap-2 shadow-inner">
-                <span class="font-label-sm text-label-sm text-on-surface-variant uppercase font-semibold">
-                  Total periodo:
-                </span>
-                <span class="font-headline-sm text-headline-sm text-primary font-bold">{{ totalCount }}</span>
-              </div>
-              <div class="bg-surface-container-low px-space-md py-2 rounded-lg flex items-center gap-2 shadow-inner">
-                <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                <span class="font-label-sm text-label-sm text-on-surface-variant uppercase font-semibold">
-                  Matutino:
-                </span>
-                <span class="font-headline-sm text-headline-sm text-on-surface font-bold">{{ matutinoCount }}</span>
-              </div>
-              <div class="bg-surface-container-low px-space-md py-2 rounded-lg flex items-center gap-2 shadow-inner">
-                <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
-                <span class="font-label-sm text-label-sm text-on-surface-variant uppercase font-semibold">
-                  Vespertino:
-                </span>
-                <span class="font-headline-sm text-headline-sm text-on-surface font-bold">{{ vespertinoCount }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Time Period Filter Bar -->
-          <div class="bg-surface-container-low p-space-md rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div class="flex flex-wrap items-center gap-4">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="font-label-lg text-label-lg text-primary font-bold flex items-center gap-1.5 shrink-0">
-                  <span class="material-symbols-outlined text-[18px]">date_range</span>
-                  Periodo de consulta:
-                </span>
-                <div class="flex flex-wrap items-center gap-2">
-                  <input
-                    id="filtroDesde"
-                    v-model="filterFrom"
-                    class="!w-auto !h-10 !min-h-0 !px-3 !py-0 !rounded-lg bg-surface-container-lowest text-on-surface font-body-sm !text-[12px] focus:outline-none focus:ring-2 focus:ring-primary shadow-sm border border-transparent"
-                    aria-label="Fecha inicial"
-                    type="date"
-                    @input="onManualDateInput"
-                  />
-                  <span class="font-body-sm text-body-sm text-on-surface-variant">al</span>
-                  <input
-                    id="filtroHasta"
-                    v-model="filterTo"
-                    class="!w-auto !h-10 !min-h-0 !px-3 !py-0 !rounded-lg bg-surface-container-lowest text-on-surface font-body-sm !text-[12px] focus:outline-none focus:ring-2 focus:ring-primary shadow-sm border border-transparent"
-                    aria-label="Fecha final"
-                    type="date"
-                    @input="onManualDateInput"
-                  />
-                </div>
-                <button
-                  class="h-10 px-4 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container transition-colors shadow-sm flex items-center gap-1.5 shrink-0"
-                  type="button"
-                  @click="applyDateFilter"
-                >
-                  <span class="material-symbols-outlined text-[18px]">filter_alt</span>
-                  <span>Filtrar</span>
-                </button>
-              </div>
-
-              <div class="flex items-center gap-1 bg-surface-container-lowest p-1 rounded-lg shadow-sm">
-                <button
-                  type="button"
-                  :class="[
-                    'px-3 py-1 rounded text-[12px] font-semibold transition-colors',
-                    activePreset === 'hoy'
-                      ? 'bg-primary text-on-primary'
-                      : 'text-on-surface-variant hover:bg-surface-container',
-                  ]"
-                  @click="setFilterPreset('hoy')"
-                >
-                  Hoy
-                </button>
-                <button
-                  type="button"
-                  :class="[
-                    'px-3 py-1 rounded text-[12px] font-semibold transition-colors',
-                    activePreset === 'semana'
-                      ? 'bg-primary text-on-primary'
-                      : 'text-on-surface-variant hover:bg-surface-container',
-                  ]"
-                  @click="setFilterPreset('semana')"
-                >
-                  Semana
-                </button>
-                <button
-                  type="button"
-                  :class="[
-                    'px-3 py-1 rounded text-[12px] font-semibold transition-colors',
-                    activePreset === 'mes'
-                      ? 'bg-primary text-on-primary'
-                      : 'text-on-surface-variant hover:bg-surface-container',
-                  ]"
-                  @click="setFilterPreset('mes')"
-                >
-                  Mes
-                </button>
-              </div>
-            </div>
-
-            <div class="flex items-center gap-2 shrink-0 self-end lg:self-center">
-              <button
-                class="h-10 px-4 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-primary font-label-lg text-label-lg shadow-sm transition-all flex items-center gap-1.5"
-                title="Exportar asistencias a hoja de cálculo"
                 type="button"
-                @click="exportToCSV"
+                class="h-9 px-3.5 rounded-lg bg-[#1B396A] hover:bg-[#0F2548] text-white text-xs font-semibold transition-colors flex items-center gap-1 shadow-sm shrink-0 cursor-pointer"
+                @click="applyDateFilter"
               >
-                <span class="material-symbols-outlined text-emerald-700 text-[18px]">download</span>
-                <span>Exportar CSV</span>
+                <span class="material-symbols-outlined text-[16px]">filter_alt</span>
+                <span>Filtrar</span>
               </button>
             </div>
-          </div>
 
-          <!-- Attendance Table Container -->
-          <div class="overflow-x-auto rounded-lg">
-            <table id="visitasTable" class="w-full text-left border-collapse">
-              <thead>
-                <tr class="bg-surface-container-low text-on-surface-variant font-label-md text-label-md uppercase tracking-wider">
-                  <th class="!py-space-md !px-space-md">Fecha</th>
-                  <th class="!py-space-md !px-space-md">Hora</th>
-                  <th class="!py-space-md !px-space-md">Nombre</th>
-                  <th class="!py-space-md !px-space-md">Carrera</th>
-                  <th class="!py-space-md !px-space-md">Género</th>
-                  <th class="!py-space-md !px-space-md">Servicio</th>
-                  <th class="!py-space-md !px-space-md text-center">Editar</th>
-                  <th class="!py-space-md !px-space-md text-center">Acción</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-surface-container-low font-body-md text-body-md text-on-surface">
-                <tr v-if="isLoadingVisits">
-                  <td colspan="8" class="!py-10 !px-space-md text-center text-on-surface-variant text-sm">
-                    Cargando visitas del periodo...
-                  </td>
-                </tr>
-                <tr v-else-if="paginatedVisits.length === 0">
-                  <td colspan="8" class="!py-10 !px-space-md text-center text-on-surface-variant text-sm">
-                    No hay visitas registradas en el periodo seleccionado.
-                  </td>
-                </tr>
-                <tr
-                  v-for="visit in paginatedVisits"
-                  :key="visit.id"
-                  :class="[
-                    'hover:bg-surface-container-low/60 transition-colors',
-                    visit.isNew ? 'bg-surface-container-low/80' : '',
-                  ]"
-                >
-                  <td class="!py-3 !px-space-md font-body-sm text-body-sm text-on-surface-variant whitespace-nowrap">
-                    {{ formatDisplayDate(visit.dateIso) }}
-                  </td>
-                  <td class="!py-3 !px-space-md font-label-md text-label-md text-primary font-semibold whitespace-nowrap">
-                    {{ visit.timeLabel }}
-                  </td>
-                  <td class="!py-3 !px-space-md">
-                    <div class="flex flex-col">
-                      <span class="font-label-lg text-label-lg text-on-surface font-semibold">{{ visit.nombre }}</span>
-                      <span
-                        :class="[
-                          'inline-flex items-center gap-1 font-label-sm text-[11px] font-medium mt-0.5',
-                          VISITOR_ROLE_META[visit.tipo].tagClass,
-                        ]"
-                      >
-                        <span class="material-symbols-outlined text-[14px]">
-                          {{ VISITOR_ROLE_META[visit.tipo].icon }}
-                        </span>
-                        <span>{{ visit.tipo }} • {{ visit.shift }}</span>
-                      </span>
-                      <span v-if="visit.nota" class="font-body-sm text-[11px] text-on-surface-variant mt-0.5">
-                        {{ visit.nota }}
-                      </span>
-                    </div>
-                  </td>
-                  <td class="!py-3 !px-space-md text-on-surface-variant">
-                    <span class="inline-block bg-surface-container px-2 py-0.5 rounded text-[12px]">
-                      {{ visit.carrera }}
-                    </span>
-                  </td>
-                  <td class="!py-3 !px-space-md whitespace-nowrap">
-                    <span
-                      :class="[
-                        'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium border',
-                        visit.genero === 'Femenino'
-                          ? 'bg-rose-50 text-rose-700 border-rose-200/60 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/40'
-                          : 'bg-blue-50 text-blue-700 border-blue-200/60 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/40',
-                      ]"
-                    >
-                      <span class="text-[13px] font-bold">{{ visit.genero === 'Femenino' ? '♀' : '♂' }}</span>
-                      <span>{{ visit.genero }}</span>
-                    </span>
-                  </td>
-                  <td class="!py-3 !px-space-md whitespace-nowrap">
-                    <span
-                      :class="[
-                        'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-semibold',
-                        SERVICE_META[visit.servicio].badgeClass,
-                      ]"
-                    >
-                      <span :class="['w-1.5 h-1.5 rounded-full', SERVICE_META[visit.servicio].dotClass]"></span>
-                      <span>{{ visit.servicio }}</span>
-                    </span>
-                  </td>
-                  <td class="!py-3 !px-space-md text-center">
-                    <button
-                      class="w-8 h-8 rounded-lg bg-surface-container-low hover:bg-primary hover:text-on-primary text-primary inline-flex items-center justify-center transition-all shadow-sm border border-outline-variant/30"
-                      title="Editar registro de visita"
-                      aria-label="Editar registro de visita"
-                      type="button"
-                      @click="openEditModal(visit)"
-                    >
-                      <span class="material-symbols-outlined text-[18px]">edit</span>
-                    </button>
-                  </td>
-                  <td class="!py-3 !px-space-md text-center">
-                    <button
-                      class="w-8 h-8 rounded-full hover:bg-error-container text-on-surface-variant hover:text-error inline-flex items-center justify-center transition-colors disabled:opacity-40"
-                      :disabled="deletingVisitId === visit.id"
-                      title="Anular o cancelar registro"
-                      aria-label="Anular registro de visita"
-                      type="button"
-                      @click="handleDeleteVisit(visit)"
-                    >
-                      <span class="material-symbols-outlined text-[18px]">cancel</span>
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- Table Footer: Pagination & Records Summary -->
-          <div class="flex flex-col sm:flex-row items-center justify-between gap-space-md pt-space-sm">
-            <div class="font-body-sm text-body-sm text-on-surface-variant">
-              Mostrando
-              <span class="font-semibold text-on-surface">{{ rangeStart }} - {{ rangeEnd }}</span>
-              de
-              <span class="font-semibold text-on-surface">{{ totalCount }}</span>
-              visitas registradas
-            </div>
-
-            <div class="flex items-center gap-1 bg-surface-container-low p-1 rounded-lg">
+            <div class="flex items-center gap-1 bg-white p-1 rounded-lg border border-slate-200">
               <button
-                class="w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container-lowest transition-colors disabled:opacity-40"
-                :disabled="currentPage <= 1"
-                title="Página anterior"
-                aria-label="Página anterior"
-                type="button"
-                @click="currentPage = Math.max(1, currentPage - 1)"
-              >
-                <span class="material-symbols-outlined text-[18px]">chevron_left</span>
-              </button>
-              <button
-                v-for="page in pageNumbers"
-                :key="page"
+                v-for="p in [
+                  { id: 'hoy', label: 'Hoy' },
+                  { id: 'semana', label: 'Semana' },
+                  { id: 'mes', label: 'Mes' },
+                ]"
+                :key="p.id"
                 type="button"
                 :class="[
-                  'w-8 h-8 rounded flex items-center justify-center font-label-md text-label-md font-semibold transition-colors',
-                  currentPage === page
-                    ? 'bg-primary text-on-primary shadow-sm'
-                    : 'text-on-surface hover:bg-surface-container-lowest',
+                  'px-2.5 py-1 rounded text-xs font-semibold cursor-pointer transition-colors',
+                  activePreset === p.id ? 'bg-[#1B396A] text-white' : 'text-slate-600 hover:bg-slate-100',
                 ]"
-                @click="currentPage = page"
+                @click="setFilterPreset(p.id as 'hoy' | 'semana' | 'mes')"
               >
-                {{ page }}
-              </button>
-              <button
-                class="w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container-lowest transition-colors disabled:opacity-40"
-                :disabled="currentPage >= totalPages"
-                title="Página siguiente"
-                aria-label="Página siguiente"
-                type="button"
-                @click="currentPage = Math.min(totalPages, currentPage + 1)"
-              >
-                <span class="material-symbols-outlined text-[18px]">chevron_right</span>
+                {{ p.label }}
               </button>
             </div>
           </div>
-        </section>
-      </div>
+
+          <div class="flex items-center shrink-0 self-end lg:self-center">
+            <button
+              type="button"
+              class="h-9 px-3.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer"
+              @click="exportToCSV"
+            >
+              <span class="material-symbols-outlined text-emerald-600 text-[18px]">download</span>
+              <span>Exportar CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Attendance Live Table -->
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100/80 text-slate-600 text-xs uppercase font-bold tracking-wider border-b border-slate-200">
+                <th class="py-3 px-4">Fecha</th>
+                <th class="py-3 px-4">Hora</th>
+                <th class="py-3 px-4">Nombre</th>
+                <th class="py-3 px-4">Carrera</th>
+                <th class="py-3 px-4">Género</th>
+                <th class="py-3 px-4">Servicio</th>
+                <th class="py-3 px-4 text-center">Editar</th>
+                <th class="py-3 px-4 text-center">Acción</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 text-xs text-slate-700">
+              <tr v-if="isLoadingVisits">
+                <td class="py-8 px-4 text-center text-slate-500 text-xs" colspan="8">
+                  Cargando registros de asistencia...
+                </td>
+              </tr>
+              <tr v-else-if="paginatedVisits.length === 0">
+                <td class="py-8 px-4 text-center text-slate-500 text-xs" colspan="8">
+                  No se encontraron visitas registradas en el periodo seleccionado.
+                </td>
+              </tr>
+              <tr
+                v-for="visit in paginatedVisits"
+                v-else
+                :key="visit.id"
+                :class="[
+                  'hover:bg-slate-50 transition-colors',
+                  visit.isNew ? 'bg-blue-50/40' : '',
+                ]"
+              >
+                <td class="py-3 px-4 font-mono text-slate-500 whitespace-nowrap">
+                  {{ formatDisplayDate(visit.dateIso) }}
+                </td>
+                <td class="py-3 px-4 font-semibold text-[#1B396A] whitespace-nowrap">
+                  {{ visit.timeLabel }}
+                </td>
+                <td class="py-3 px-4">
+                  <div class="flex flex-col">
+                    <span class="font-semibold text-slate-900">{{ visit.nombre }}</span>
+                    <span :class="['inline-flex items-center gap-1 text-[11px] font-medium mt-0.5', VISITOR_ROLE_META[visit.tipo].colorClass]">
+                      <span class="material-symbols-outlined text-[13px]">{{ VISITOR_ROLE_META[visit.tipo].icon }}</span>
+                      <span>{{ visit.tipo }}</span>
+                    </span>
+                  </div>
+                </td>
+                <td class="py-3 px-4">
+                  <span class="inline-block bg-slate-100 px-2 py-0.5 rounded text-[11px] font-medium border border-slate-200">
+                    {{ visit.carrera }}
+                  </span>
+                </td>
+                <td class="py-3 px-4 whitespace-nowrap">
+                  <span
+                    :class="[
+                      'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium border',
+                      visit.genero === 'Femenino'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-blue-50 text-blue-700 border-blue-200',
+                    ]"
+                  >
+                    <span class="text-[12px] font-bold">{{ visit.genero === 'Femenino' ? '♀' : '♂' }}</span>
+                    <span>{{ visit.genero }}</span>
+                  </span>
+                </td>
+                <td class="py-3 px-4">
+                  <span :class="['inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold', SERVICE_META[visit.servicio].badgeClass]">
+                    <span :class="['w-1.5 h-1.5 rounded-full', SERVICE_META[visit.servicio].dotClass]"></span>
+                    <span>{{ visit.servicio }}</span>
+                  </span>
+                </td>
+                <td class="py-3 px-4 text-center">
+                  <button
+                    type="button"
+                    class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-[#1B396A] hover:text-white text-[#1B396A] inline-flex items-center justify-center transition-all shadow-sm border border-slate-200 cursor-pointer"
+                    title="Editar registro de visita"
+                    @click="openEditModal(visit)"
+                  >
+                    <span class="material-symbols-outlined text-[17px]">edit</span>
+                  </button>
+                </td>
+                <td class="py-3 px-4 text-center">
+                  <button
+                    type="button"
+                    class="w-8 h-8 rounded-lg hover:bg-rose-100 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+                    title="Anular o cancelar registro"
+                    :disabled="deletingVisitId === visit.id"
+                    @click="handleDeleteVisit(visit)"
+                  >
+                    <span class="material-symbols-outlined text-[17px]">cancel</span>
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Paginación -->
+        <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-1">
+          <div class="text-xs text-slate-500">
+            Mostrando <span class="font-semibold text-slate-700">{{ rangeStart }} - {{ rangeEnd }}</span> de
+            <span class="font-semibold text-slate-700">{{ totalCount }}</span> visitas registradas
+          </div>
+          <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <button
+              type="button"
+              class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-white transition-colors disabled:opacity-40 cursor-pointer"
+              title="Página anterior"
+              :disabled="currentPage <= 1"
+              @click="currentPage = Math.max(1, currentPage - 1)"
+            >
+              <span class="material-symbols-outlined text-[16px]">chevron_left</span>
+            </button>
+            <button
+              v-for="p in pageNumbers"
+              :key="p"
+              type="button"
+              :class="[
+                'w-7 h-7 rounded-lg flex items-center justify-center text-xs transition-colors cursor-pointer',
+                currentPage === p ? 'font-bold bg-[#1B396A] text-white shadow-sm' : 'font-medium text-slate-600 hover:bg-white',
+              ]"
+              @click="currentPage = p"
+            >
+              {{ p }}
+            </button>
+            <button
+              type="button"
+              class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-white transition-colors disabled:opacity-40 cursor-pointer"
+              title="Página siguiente"
+              :disabled="currentPage >= totalPages"
+              @click="currentPage = Math.min(totalPages, currentPage + 1)"
+            >
+              <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+            </button>
+          </div>
+        </div>
+      </section>
     </main>
 
     <!-- Modal: Editar Registro de Visita -->
@@ -1270,226 +1326,209 @@ onBeforeUnmount(() => {
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="editVisitModalTitle"
       @click.self="closeEditModal"
     >
-      <div class="relative w-full max-w-2xl bg-surface-container-lowest rounded-2xl shadow-2xl overflow-hidden border border-outline-variant/30 my-8">
-        <div class="bg-primary px-6 py-4 flex items-center justify-between text-on-primary">
+      <div class="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200 my-8">
+        <div class="bg-[#1B396A] px-6 py-4 flex items-center justify-between text-white border-b border-[#0F2548]">
           <div class="flex items-center gap-2.5">
-            <div class="w-9 h-9 rounded-lg bg-primary-container flex items-center justify-center text-on-primary">
-              <span class="material-symbols-outlined text-[22px]">edit_note</span>
+            <div class="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-[#D4B06A]">
+              <span class="material-symbols-outlined text-[20px]">edit_note</span>
             </div>
             <div class="flex flex-col">
-              <h3 id="editVisitModalTitle" class="font-headline-sm text-headline-sm text-on-primary font-bold">
-                Editar Registro de Visita
-              </h3>
-              <span class="font-label-sm text-[11px] text-primary-fixed-dim">
-                Actualiza los datos del visitante (se registra fecha y usuario de modificación)
-              </span>
+              <h3 class="font-headline-sm !text-base font-bold text-white">Editar Registro de Visita</h3>
+              <span class="text-xs text-slate-300">Actualice o corrija la información en la bitácora</span>
             </div>
           </div>
           <button
-            aria-label="Cerrar modal"
-            class="w-8 h-8 rounded-full hover:bg-on-primary/10 text-on-primary/80 hover:text-on-primary flex items-center justify-center transition-colors"
             type="button"
+            aria-label="Cerrar modal"
+            class="w-8 h-8 rounded-full hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             @click="closeEditModal"
           >
             <span class="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
 
-        <form class="p-6 flex flex-col gap-5 max-h-[calc(100vh-12rem)] overflow-y-auto" @submit.prevent="handleSaveEdit">
-          <div
-            v-if="editError"
-            class="px-3.5 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center gap-2"
-            role="alert"
-          >
-            <span class="material-symbols-outlined text-[16px]">error</span>
-            <span>{{ editError }}</span>
-          </div>
-
-          <!-- Row 1: Fecha (bloqueada) & Turno -->
-          <div class="attendance-date-shift-grid">
-            <div class="attendance-col-fecha flex flex-col gap-1.5">
-              <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditFecha">
-                <span class="material-symbols-outlined text-primary text-[16px]">event</span>
-                Fecha y Hora Original:
+        <form class="p-6 flex flex-col gap-4 max-h-[calc(100vh-12rem)] overflow-y-auto" @submit.prevent="handleSaveEdit">
+          <div class="att-grid-12">
+            <div class="att-col-7 flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-slate-700 flex items-center gap-1.5" for="modalEditFecha">
+                <span class="material-symbols-outlined text-[#1B396A] text-[16px]">event</span>
+                <span>Fecha</span>
               </label>
               <input
                 id="modalEditFecha"
                 :value="editForm.dateDisplay"
-                disabled
+                class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-xl bg-slate-100 text-slate-600 text-xs border border-slate-200 cursor-not-allowed"
                 readonly
-                class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-lg bg-surface-container text-on-surface-variant font-body-sm !text-[13px] border border-outline-variant/30 cursor-not-allowed opacity-80"
                 type="text"
               />
             </div>
-            <div class="attendance-col-turno flex flex-col gap-1.5">
-              <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditTurno">
-                <span class="material-symbols-outlined text-primary text-[16px]">schedule</span>
-                Turno:
+            <div class="att-col-5 flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-slate-700 flex items-center gap-1.5" for="modalEditTurno">
+                <span class="material-symbols-outlined text-[#1B396A] text-[16px]">schedule</span>
+                <span>Turno</span>
               </label>
-              <div class="relative">
-                <select
-                  id="modalEditTurno"
-                  v-model="editForm.shift"
-                  class="w-full !h-10 !min-h-0 !pl-3.5 !pr-9 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-sm !text-[13px] focus:outline-none focus:ring-2 focus:ring-primary appearance-none cursor-pointer border border-outline-variant/30"
-                >
-                  <option value="Matutino">Matutino</option>
-                  <option value="Vespertino">Vespertino</option>
-                </select>
-                <span class="material-symbols-outlined absolute right-3 top-2.5 text-on-surface-variant text-[18px] pointer-events-none">
-                  expand_more
-                </span>
-              </div>
+              <select
+                id="modalEditTurno"
+                v-model="editForm.shift"
+                class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-xl bg-slate-50 text-slate-800 text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A]"
+              >
+                <option value="Matutino">Matutino</option>
+                <option value="Vespertino">Vespertino</option>
+              </select>
             </div>
           </div>
 
-          <!-- Row 2: Nombre -->
           <div class="flex flex-col gap-1.5">
-            <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditNombre">
-              <span class="material-symbols-outlined text-primary text-[16px]">person</span>
-              Nombre del Visitante:
+            <label class="text-xs font-semibold text-slate-700 flex items-center gap-1.5" for="modalEditNombre">
+              <span class="material-symbols-outlined text-[#1B396A] text-[16px]">person</span>
+              <span>Nombre del Visitante</span>
             </label>
             <input
               id="modalEditNombre"
               v-model="editForm.visitorName"
-              maxlength="150"
+              class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-xl bg-slate-50 text-slate-800 text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A]"
               required
-              class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-sm !text-[13px] focus:outline-none focus:ring-2 focus:ring-primary border border-outline-variant/30"
               type="text"
             />
           </div>
 
-          <!-- Row 3: Carrera & Género -->
-          <div class="attendance-date-shift-grid">
-            <div class="attendance-col-fecha flex flex-col gap-1.5">
-              <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditCarrera">
-                <span class="material-symbols-outlined text-primary text-[16px]">school</span>
-                Carrera:
+          <div class="att-grid-12">
+            <div class="att-col-7 flex flex-col gap-1.5">
+              <label class="text-xs font-semibold text-slate-700 flex items-center gap-1.5" for="modalEditCarrera">
+                <span class="material-symbols-outlined text-[#1B396A] text-[16px]">school</span>
+                <span>Carrera / Adscripción</span>
               </label>
-              <div class="relative">
-                <select
-                  id="modalEditCarrera"
-                  v-model="editForm.majorId"
-                  :disabled="isEditMajorDisabled"
-                  class="w-full !h-10 !min-h-0 !pl-3.5 !pr-9 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-sm !text-[13px] focus:outline-none focus:ring-2 focus:ring-primary appearance-none cursor-pointer border border-outline-variant/30 disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-surface-container"
-                >
-                  <option v-if="isEditMajorDisabled" :value="null">No aplica</option>
-                  <option v-for="majorOption in majors" :key="majorOption.id" :value="majorOption.id">
-                    {{ majorOption.name }}
-                  </option>
-                </select>
-                <span class="material-symbols-outlined absolute right-3 top-2.5 text-on-surface-variant text-[18px] pointer-events-none">
-                  expand_more
-                </span>
-              </div>
+              <select
+                id="modalEditCarrera"
+                v-model="editForm.majorId"
+                :disabled="isEditMajorDisabled"
+                class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-xl bg-slate-50 text-slate-800 text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A] disabled:opacity-60"
+              >
+                <option :value="null">No aplica (Docente / Administrativo)</option>
+                <option v-for="m in majors" :key="m.id" :value="m.id">{{ m.name }}</option>
+              </select>
             </div>
-            <div class="attendance-col-turno flex flex-col gap-1.5">
-              <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
-                <span class="material-symbols-outlined text-primary text-[16px]">wc</span>
-                Género:
+
+            <div class="att-col-5 flex flex-col gap-1.5">
+              <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[#1B396A] text-[16px]">wc</span>
+                <span>Género</span>
               </span>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 h-10">
                 <button
-                  v-for="genderOption in GENDER_OPTIONS"
-                  :key="genderOption.name"
                   type="button"
                   :class="[
-                    'flex-1 !h-10 px-3 rounded-lg font-label-md text-label-md font-medium transition-all flex items-center justify-center gap-1',
-                    editForm.gender === genderOption.name
-                      ? 'shadow-sm bg-primary text-on-primary font-semibold'
-                      : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/30',
+                    'px-3 py-1.5 rounded-xl text-xs transition-all flex items-center gap-1 flex-1 justify-center cursor-pointer',
+                    editForm.gender === 'Masculino'
+                      ? 'font-semibold bg-[#1B396A] text-white'
+                      : 'font-medium bg-slate-100 text-slate-700 border border-slate-200',
                   ]"
-                  @click="editForm.gender = genderOption.name"
+                  @click="editForm.gender = 'Masculino'"
                 >
-                  <span>{{ genderOption.name === 'Femenino' ? '♀' : '♂' }}</span>
-                  <span>{{ genderOption.name }}</span>
+                  <span>♂</span><span>Masculino</span>
+                </button>
+                <button
+                  type="button"
+                  :class="[
+                    'px-3 py-1.5 rounded-xl text-xs transition-all flex items-center gap-1 flex-1 justify-center cursor-pointer',
+                    editForm.gender === 'Femenino'
+                      ? 'font-semibold bg-[#1B396A] text-white'
+                      : 'font-medium bg-slate-100 text-slate-700 border border-slate-200',
+                  ]"
+                  @click="editForm.gender = 'Femenino'"
+                >
+                  <span>♀</span><span>Femenino</span>
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- Row 4: Tipo de Visitante -->
           <div class="flex flex-col gap-1.5">
-            <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-primary text-[16px]">assignment_ind</span>
-              Tipo de Visitante:
+            <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[#1B396A] text-[16px]">assignment_ind</span>
+              <span>Tipo de Visitante</span>
             </span>
             <div class="flex flex-wrap gap-2 pt-0.5">
               <button
-                v-for="roleOption in VISITOR_ROLE_OPTIONS"
-                :key="roleOption.name"
+                v-for="role in VISITOR_ROLE_OPTIONS"
+                :key="role.name"
                 type="button"
                 :class="[
-                  'px-3 py-1.5 rounded-lg font-label-md text-label-md font-medium transition-all flex items-center gap-1.5',
-                  editForm.visitorRole === roleOption.name
-                    ? 'shadow-sm bg-primary text-on-primary'
-                    : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/30',
+                  'px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition-colors',
+                  editForm.visitorRole === role.name
+                    ? 'font-semibold bg-[#1B396A] text-white'
+                    : 'font-medium bg-slate-100 text-slate-700 border border-slate-200',
                 ]"
-                @click="selectEditVisitorRole(roleOption.name)"
+                @click="selectEditVisitorRole(role.name)"
               >
-                <span class="material-symbols-outlined text-[16px]">{{ roleOption.icon }}</span>
-                <span>{{ roleOption.name }}</span>
+                <span class="material-symbols-outlined text-[15px]">{{ role.icon }}</span>
+                <span>{{ role.name }}</span>
               </button>
             </div>
           </div>
 
-          <!-- Row 5: Servicio / Motivo -->
           <div class="flex flex-col gap-1.5">
-            <span class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-primary text-[16px]">category</span>
-              Servicio / Motivo:
+            <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[#1B396A] text-[16px]">category</span>
+              <span>Servicio / Motivo</span>
             </span>
             <div class="flex flex-wrap gap-2 pt-0.5">
               <button
-                v-for="option in SERVICE_OPTIONS"
-                :key="option.name"
+                v-for="srv in SERVICE_OPTIONS"
+                :key="srv.id"
                 type="button"
                 :class="[
-                  'px-3.5 py-1.5 rounded-lg font-label-md text-label-md font-medium transition-all flex items-center gap-1.5',
-                  editForm.service === option.name
-                    ? 'shadow-sm bg-primary text-on-primary'
-                    : 'shadow-sm bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/30',
+                  'px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition-colors',
+                  editForm.service === srv.name
+                    ? 'font-semibold bg-[#1B396A] text-white'
+                    : 'font-medium bg-slate-100 text-slate-700 border border-slate-200',
                 ]"
-                @click="editForm.service = option.name"
+                @click="editForm.service = srv.name"
               >
-                <span class="material-symbols-outlined text-[16px]">{{ option.icon }}</span>
-                <span>{{ option.name }}</span>
+                <span class="material-symbols-outlined text-[15px]">{{ srv.icon }}</span>
+                <span>{{ srv.name }}</span>
               </button>
             </div>
           </div>
 
-          <!-- Row 6: Nota -->
           <div class="flex flex-col gap-1.5">
-            <label class="font-label-md text-label-md text-on-surface font-semibold flex items-center gap-1.5" for="modalEditNota">
-              <span class="material-symbols-outlined text-primary text-[16px]">notes</span>
-              Nota / Observaciones:
+            <label class="text-xs font-semibold text-slate-700 flex items-center gap-1.5" for="modalEditNota">
+              <span class="material-symbols-outlined text-[#1B396A] text-[16px]">notes</span>
+              <span>Nota / Observaciones</span>
             </label>
             <input
               id="modalEditNota"
               v-model="editForm.note"
-              class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-lg bg-surface-container-low text-on-surface font-body-sm !text-[13px] focus:outline-none focus:ring-2 focus:ring-primary border border-outline-variant/30"
-              placeholder="Ej. Consulta específica de material, préstamo de aula, etc."
+              class="w-full !h-10 !min-h-0 !px-3.5 !py-0 !rounded-xl bg-slate-50 text-slate-800 text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A]"
+              placeholder="Ej. Préstamo de aula, consulta de material..."
               type="text"
             />
           </div>
 
-          <div class="flex items-center justify-end gap-3 pt-3 border-t border-outline-variant/20">
+          <p
+            v-if="editError"
+            class="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold"
+            role="alert"
+          >
+            {{ editError }}
+          </p>
+
+          <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
             <button
-              class="px-5 py-2.5 rounded-lg font-label-lg text-label-lg font-medium text-on-surface-variant hover:bg-surface-container transition-colors border border-outline-variant/40"
               type="button"
-              :disabled="isSavingEdit"
+              class="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors border border-slate-200 cursor-pointer"
               @click="closeEditModal"
             >
               Cancelar
             </button>
             <button
-              class="px-6 py-2.5 rounded-lg font-label-lg text-label-lg font-semibold bg-primary text-on-primary hover:bg-primary-container shadow-md flex items-center gap-2 transition-all disabled:opacity-60"
               type="submit"
               :disabled="isSavingEdit"
+              class="px-5 py-2 rounded-xl text-xs font-semibold bg-[#1B396A] hover:bg-[#0F2548] text-white shadow-md flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-60"
             >
-              <span class="material-symbols-outlined text-[18px]">save</span>
+              <span class="material-symbols-outlined text-[17px] text-[#D4B06A]">save</span>
               <span>{{ isSavingEdit ? 'Guardando...' : 'Guardar Cambios' }}</span>
             </button>
           </div>
@@ -1500,24 +1539,27 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* Isolated grid to avoid collision with global.css .grid */
-.attendance-date-shift-grid {
+/* Isolated 12-column responsive grid to avoid global.css .grid collision */
+.att-grid-12 {
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: 1rem;
+  gap: 1.25rem;
 }
 
 @media (min-width: 768px) {
-  .attendance-date-shift-grid {
+  .att-grid-12 {
     grid-template-columns: repeat(12, minmax(0, 1fr));
   }
+  .att-col-3 { grid-column: span 6 / span 6; }
+  .att-col-4 { grid-column: span 6 / span 6; }
+  .att-col-5 { grid-column: span 5 / span 5; }
+  .att-col-6 { grid-column: span 12 / span 12; }
+  .att-col-7 { grid-column: span 7 / span 7; }
+}
 
-  .attendance-col-fecha {
-    grid-column: span 7 / span 7;
-  }
-
-  .attendance-col-turno {
-    grid-column: span 5 / span 5;
-  }
+@media (min-width: 1024px) {
+  .att-col-3 { grid-column: span 3 / span 3; }
+  .att-col-4 { grid-column: span 4 / span 4; }
+  .att-col-6 { grid-column: span 6 / span 6; }
 }
 </style>

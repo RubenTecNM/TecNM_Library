@@ -896,6 +896,20 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - **Historial de Devoluciones y Modales:** tabla con filtros de periodo (*Hoy*, *Esta Semana*, *Este Mes*), exportación CSV, paginación y modales **Comprobante de Devolución** y **Detalle de Registro de Devolución**.
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
+---
+
+## Entrada 38 — Rediseño de **Asistencia** y cálculo automático de turno (`AttendanceView.vue`)
+
+**Fecha:** 2026-12-01  
+**Alcance:** Frontend (`frontend/src/modules/attendance/views/AttendanceView.vue`).
+
+### Qué se modificó
+- **`AttendanceView.vue`:** se actualizó al diseño definitivo conservando `<InstitutionalHeader />`, el menú lateral (`MainLayout.vue`) y la conexión real a `/api/attendance/visits` y `/api/attendance/majors`:
+  - **Nueva Visita:** barra de búsqueda de usuario (`Buscar Usuario` con Enter/Consultar y demo `21570389`), 6 campos bloqueados (*Fecha Actual*, *Turno Asignado*, *Género Registrado*, *Nombre del Visitante*, *Carrera / Adscripción*, *Tipo de Visitante*), selector de *Servicio / Motivo* en pills y *Nota / Observaciones*.
+  - **Turno automático bloqueado:** se implementó `calculateShiftByTime()` para asignar automáticamente `Matutino` (7:00 AM a 2:59 PM) y `Vespertino` (3:00 PM a 10:00 PM) en campo de solo lectura deshabilitado.
+  - **Historial y Edición:** métricas rápidas (*Total periodo*, *Matutino*, *Vespertino*), filtros de fecha, exportación CSV, paginación y modal *Editar Registro de Visita*.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
 
 
 
