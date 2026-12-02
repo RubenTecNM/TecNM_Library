@@ -910,6 +910,19 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - **Historial y Edición:** métricas rápidas (*Total periodo*, *Matutino*, *Vespertino*), filtros de fecha, exportación CSV, paginación y modal *Editar Registro de Visita*.
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
+---
+
+## Entrada 39 — Rediseño del módulo **Panel / Dashboard** (`DashboardView.vue`)
+
+**Fecha:** 2026-12-02  
+**Alcance:** Frontend (`frontend/src/modules/dashboard/views/DashboardView.vue`).
+
+### Qué se modificó
+- **`DashboardView.vue`:** se integró el diseño definitivo del Dashboard manteniendo `<InstitutionalHeader />` igual al resto de vistas y el menú lateral (`MainLayout.vue`), conectado en vivo a `/api/dashboard`:
+  - **Contexto ejecutivo y KPIs:** selector de periodo (*Hoy*, *Semanal*, *Mensual*, *Ciclo*), exportación de informe CSV y 4 tarjetas KPI con barra superior de acento (*INVENTARIO*, *Visitas*, *Préstamos Activos*, *Tasa de Devolución*).
+  - **4 Gráficas estadísticas:** dona de *Distribución de Visitas por Género*, dona multi-segmento de *Préstamos por Carrera*, barras verticales SVG de *Visitas Totales Semanales* con indicador de día pico, y lista *Top 5 libros más solicitados* con barras de progreso.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
 
 
 

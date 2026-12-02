@@ -10,7 +10,7 @@ import {
 } from '../api/dashboardApi'
 
 const PERIOD_OPTIONS: DashboardPeriodKey[] = ['Hoy', 'Semanal', 'Mensual', 'Ciclo']
-const DONUT_CIRCUMFERENCE = 2 * Math.PI * 45 // ~282.74
+const DONUT_CIRCUMFERENCE = 2 * Math.PI * 52 // ~326.73 for r=52
 
 const EMPTY_SUMMARY: DashboardSummaryDto = {
   period: 'Ciclo',
@@ -76,47 +76,6 @@ onBeforeUnmount(() => {
   dashboardController?.abort()
 })
 
-const yAxisScale = computed(() => {
-  const highest = snapshot.value.weeklyBars.reduce(
-    (max, day) => Math.max(max, day.morning, day.afternoon),
-    0,
-  )
-  const step = highest <= 3 ? 1 : highest <= 15 ? 5 : highest <= 30 ? 10 : Math.ceil(highest / 3 / 10) * 10
-  const maxVal = Math.max(3, step * 3)
-  return {
-    maxVal,
-    ticks: [
-      { value: maxVal, y: 20 },
-      { value: Math.round((maxVal * 2) / 3), y: 60 },
-      { value: Math.round(maxVal / 3), y: 100 },
-      { value: 0, y: 140 },
-    ],
-  }
-})
-
-const barGeometry = computed(() => {
-  const days = snapshot.value.weeklyBars
-  const maxVal = yAxisScale.value.maxVal
-  const maxBarHeight = 120
-  const baseline = 140
-  const usableWidth = 440
-  const slotWidth = usableWidth / Math.max(1, days.length)
-
-  return days.map((day, idx) => {
-    const morningH = day.morning > 0 ? Math.max(6, Math.round((day.morning / maxVal) * maxBarHeight)) : 0
-    const afternoonH = day.afternoon > 0 ? Math.max(6, Math.round((day.afternoon / maxVal) * maxBarHeight)) : 0
-    const x = Math.round(45 + idx * slotWidth + (slotWidth - 72) / 2)
-    return {
-      ...day,
-      x,
-      morningH,
-      morningY: baseline - morningH,
-      afternoonH,
-      afternoonY: baseline - afternoonH,
-    }
-  })
-})
-
 const genderDistribution = computed(() => {
   const men = snapshot.value.menCount
   const women = snapshot.value.womenCount
@@ -128,9 +87,9 @@ const genderDistribution = computed(() => {
       women: 0,
       menPct: 0,
       womenPct: 0,
-      menOffset: DONUT_CIRCUMFERENCE,
-      womenOffset: DONUT_CIRCUMFERENCE,
-      womenTransform: 'rotate(0 60 60)',
+      menDash: `0 ${DONUT_CIRCUMFERENCE.toFixed(1)}`,
+      womenDash: `0 ${DONUT_CIRCUMFERENCE.toFixed(1)}`,
+      womenOffset: 0,
     }
   }
 
@@ -138,9 +97,8 @@ const genderDistribution = computed(() => {
   const womenRatio = women / rawTotal
   const menPct = Math.round(menRatio * 100)
   const womenPct = 100 - menPct
-  const menOffset = Number((DONUT_CIRCUMFERENCE * (1 - menRatio)).toFixed(1))
-  const womenOffset = Number((DONUT_CIRCUMFERENCE * (1 - womenRatio)).toFixed(1))
-  const womenAngle = Number((menRatio * 360).toFixed(1))
+  const menArc = Number((DONUT_CIRCUMFERENCE * menRatio).toFixed(1))
+  const womenArc = Number((DONUT_CIRCUMFERENCE * womenRatio).toFixed(1))
 
   return {
     total: rawTotal,
@@ -148,10 +106,90 @@ const genderDistribution = computed(() => {
     women,
     menPct,
     womenPct,
-    menOffset,
-    womenOffset,
-    womenTransform: `rotate(${womenAngle} 60 60)`,
+    menDash: `${menArc} ${(DONUT_CIRCUMFERENCE - menArc).toFixed(1)}`,
+    womenDash: `${womenArc} ${(DONUT_CIRCUMFERENCE - womenArc).toFixed(1)}`,
+    womenOffset: -menArc,
   }
+})
+
+const careerPalette = ['#1B396A', '#2B5EA7', '#C5A059', '#60A5FA', '#D4B06A', '#475569', '#10B981']
+
+const careerSegments = computed(() => {
+  const list = snapshot.value.careers
+  if (list.length === 0) return []
+  const totalPct = list.reduce((sum, c) => sum + c.percent, 0) || 100
+  let cumulative = 0
+
+  return list.map((career, idx) => {
+    const ratio = career.percent / totalPct
+    const arc = Number((DONUT_CIRCUMFERENCE * ratio).toFixed(1))
+    const offset = -Number(cumulative.toFixed(1))
+    cumulative += arc
+    return {
+      ...career,
+      color: career.color || careerPalette[idx % careerPalette.length],
+      dashArray: `${arc} ${Math.max(0, DONUT_CIRCUMFERENCE - arc).toFixed(1)}`,
+      dashOffset: offset,
+    }
+  })
+})
+
+const topCareer = computed(() => {
+  if (snapshot.value.careers.length === 0) return null
+  return snapshot.value.careers.reduce((best, item) => (item.percent > best.percent ? item : best), snapshot.value.careers[0])
+})
+
+const weeklyScale = computed(() => {
+  const totals = snapshot.value.weeklyBars.map((d) => d.morning + d.afternoon)
+  const highest = Math.max(0, ...totals)
+  const step = highest <= 4 ? 1 : highest <= 20 ? 5 : highest <= 100 ? 25 : Math.ceil(highest / 4 / 25) * 25
+  const maxVal = Math.max(4, step * 4)
+  return {
+    maxVal,
+    ticks: [
+      { value: maxVal, y: 20 },
+      { value: Math.round((maxVal * 3) / 4), y: 50 },
+      { value: Math.round(maxVal / 2), y: 80 },
+      { value: Math.round(maxVal / 4), y: 110 },
+      { value: 0, y: 140 },
+    ],
+  }
+})
+
+const weeklyBarsGeometry = computed(() => {
+  const days = snapshot.value.weeklyBars
+  const maxVal = weeklyScale.value.maxVal
+  const maxBarHeight = 120
+  const baseline = 140
+  const usableWidth = 450
+  const slotWidth = usableWidth / Math.max(1, days.length)
+  const barWidth = 46
+
+  return days.map((day, idx) => {
+    const total = day.morning + day.afternoon
+    const height = total > 0 ? Math.max(6, Math.round((total / maxVal) * maxBarHeight)) : 0
+    const x = Math.round(35 + idx * slotWidth + (slotWidth - barWidth) / 2)
+    return {
+      ...day,
+      total,
+      x,
+      width: barWidth,
+      centerX: x + barWidth / 2,
+      height,
+      y: baseline - height,
+    }
+  })
+})
+
+const topBooksWithProgress = computed(() => {
+  const books = snapshot.value.topBooks.slice(0, 5)
+  const maxLoans = Math.max(1, ...books.map((b) => b.loans))
+  const barColors = ['bg-[#1B396A]', 'bg-[#1D4ED8]', 'bg-[#1D4ED8]', 'bg-[#C5A059]', 'bg-[#C5A059]']
+  return books.map((book, idx) => ({
+    ...book,
+    barWidthPct: Math.min(100, Math.max(12, Math.round((book.loans / maxLoans) * 90))),
+    barColor: barColors[idx % barColors.length],
+  }))
 })
 
 function exportReport() {
@@ -182,519 +220,523 @@ function exportReport() {
 
   feedbackMessage.value = `Informe exportado correctamente (${selectedPeriod.value}).`
 }
-
-function goToDemographicDetail() {
-  router.push('/attendance')
-}
 </script>
 
 <template>
-  <div class="dashboard-view flex flex-col flex-1 min-h-screen bg-background">
+  <div class="dashboard-view flex flex-col flex-1 min-h-screen bg-[#F4F6F9]">
     <InstitutionalHeader />
 
-    <main class="w-full flex-1 px-4 sm:px-8 py-6 bg-background">
-      <div class="max-w-[1520px] mx-auto flex flex-col gap-6 pb-8">
-        <!-- Encabezado de Contexto Ejecutivo -->
-        <section class="flex flex-col lg:flex-row lg:items-end justify-between gap-4 bg-surface-container-lowest p-6 rounded-2xl shadow-sm border border-surface-container-high/60">
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center gap-1.5">
-              <span class="inline-block w-2 h-2 rounded-full bg-secondary"></span>
-              <span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest font-semibold">
-                Indicadores Clave • TecNM Campus Monclova
-              </span>
-            </div>
-            <h2 class="font-headline-lg !text-[24px] sm:!text-[28px] font-bold text-primary tracking-tight">
-              Dashboard General
-            </h2>
-          </div>
+    <main class="w-full flex-1 px-4 sm:px-8 py-6 flex flex-col gap-6">
+      <!-- Encabezado de Contexto Ejecutivo -->
+      <section class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex flex-col gap-0.5">
+          <h2 class="font-headline-sm !text-lg font-bold text-[#1E293B] tracking-tight">
+            Dashboard General
+          </h2>
+          <p class="text-xs text-[#64748B]">
+            Indicadores ejecutivos de acervo, circulación y asistencias • Campus Monclova
+          </p>
+        </div>
 
-          <!-- Controles de Periodo y Acción -->
-          <div class="flex flex-wrap items-center gap-2.5">
-            <div class="flex items-center bg-surface-container-low p-1 rounded-xl shadow-inner" role="tablist" aria-label="Periodo del dashboard">
-              <button
-                v-for="period in PERIOD_OPTIONS"
-                :key="period"
-                type="button"
-                role="tab"
-                :aria-selected="selectedPeriod === period"
-                :disabled="isLoading"
-                :class="[
-                  'px-3.5 py-1.5 rounded-lg font-label-md text-label-md transition-all',
-                  selectedPeriod === period
-                    ? 'bg-surface-container-lowest text-primary font-semibold shadow-sm'
-                    : 'text-on-surface-variant hover:text-primary',
-                ]"
-                @click="selectedPeriod = period"
-              >
-                {{ period }}
-              </button>
-            </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200" role="tablist" aria-label="Periodo del dashboard">
             <button
+              v-for="period in PERIOD_OPTIONS"
+              :key="period"
               type="button"
-              class="flex items-center gap-1.5 bg-primary text-on-primary hover:bg-primary-container transition-all px-4 py-2 rounded-xl font-label-md text-label-md font-semibold shadow-sm"
-              @click="exportReport"
+              role="tab"
+              :aria-selected="selectedPeriod === period"
+              :disabled="isLoading"
+              :class="[
+                'px-3 py-1 text-xs rounded-md transition-all cursor-pointer',
+                selectedPeriod === period
+                  ? 'bg-white text-[#1B396A] font-semibold shadow-sm'
+                  : 'text-[#64748B] hover:text-[#1E293B]',
+              ]"
+              @click="selectedPeriod = period"
             >
-              <span class="material-symbols-outlined text-[18px]">sim_card_download</span>
-              <span>Exportar Informe</span>
+              {{ period }}
             </button>
           </div>
-        </section>
-
-        <!-- Error Banner -->
-        <div
-          v-if="apiError"
-          class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3"
-          role="alert"
-        >
-          <span class="flex items-center gap-2">
-            <span class="material-symbols-outlined text-[18px]">error</span>
-            <span>{{ apiError }}</span>
-          </span>
           <button
             type="button"
-            class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 font-semibold transition-colors"
-            @click="loadDashboard"
+            class="flex items-center gap-2 bg-[#1B396A] hover:bg-[#244B88] text-white px-4 py-2 rounded-lg font-headline-sm text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+            @click="exportReport"
           >
-            Reintentar
+            <span class="material-symbols-outlined text-[18px] text-[#C5A059]">sim_card_download</span>
+            <span>Exportar Informe</span>
           </button>
         </div>
+      </section>
 
-        <!-- Feedback Banner -->
-        <div
-          v-if="feedbackMessage"
-          class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center justify-between gap-3"
-          role="status"
+      <!-- Error Banner -->
+      <div
+        v-if="apiError"
+        class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3"
+        role="alert"
+      >
+        <span class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px]">error</span>
+          <span>{{ apiError }}</span>
+        </span>
+        <button
+          type="button"
+          class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 font-semibold transition-colors cursor-pointer"
+          @click="loadDashboard"
         >
-          <span class="flex items-center gap-2">
-            <span class="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>{{ feedbackMessage }}</span>
-          </span>
-          <button
-            type="button"
-            class="p-1 rounded hover:bg-emerald-100"
-            aria-label="Cerrar aviso"
-            @click="feedbackMessage = ''"
-          >
-            <span class="material-symbols-outlined text-[16px]">close</span>
-          </button>
+          Reintentar
+        </button>
+      </div>
+
+      <!-- Feedback Banner -->
+      <div
+        v-if="feedbackMessage"
+        class="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center justify-between gap-3"
+        role="status"
+      >
+        <span class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px]">check_circle</span>
+          <span>{{ feedbackMessage }}</span>
+        </span>
+        <button
+          type="button"
+          class="p-1 rounded hover:bg-emerald-100 cursor-pointer"
+          aria-label="Cerrar aviso"
+          @click="feedbackMessage = ''"
+        >
+          <span class="material-symbols-outlined text-[16px]">close</span>
+        </button>
+      </div>
+
+      <!-- 4 Tarjetas KPIs Superiores -->
+      <section class="dash-kpi-grid" :class="{ 'opacity-70 transition-opacity': isLoading }">
+        <!-- KPI 1: INVENTARIO -->
+        <div class="relative bg-white rounded-xl border border-slate-200 pt-1 shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col justify-between">
+          <div class="absolute top-0 left-0 right-0 h-1 bg-[#1B396A]"></div>
+          <div class="p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[#64748B] uppercase tracking-wider">INVENTARIO</span>
+              <div class="w-8 h-8 rounded-lg bg-blue-50 text-[#1B396A] flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]">menu_book</span>
+              </div>
+            </div>
+            <div class="py-2 text-center">
+              <span class="font-headline-lg !text-4xl font-extrabold text-[#1E293B] tracking-tight">
+                {{ snapshot.totalAcervo.toLocaleString('es-MX') }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-[#64748B]">
+              <span>Acervo catalogado</span>
+              <span class="text-emerald-700 font-semibold">En línea</span>
+            </div>
+          </div>
         </div>
 
-        <!-- Fila Superior: 4 KPIs Ejecutivos -->
-        <section class="dashboard-kpi-grid" :class="{ 'opacity-70 transition-opacity': isLoading }">
-          <!-- KPI 1: Acervo -->
-          <div class="flex flex-col justify-between p-5 rounded-2xl bg-surface-container-lowest shadow-sm border border-surface-container-high/60 hover:shadow-md transition-shadow">
-            <div class="flex flex-col gap-1 w-full">
-              <div class="flex items-center justify-between w-full">
-                <span class="font-label-md text-label-md text-on-surface-variant font-medium">Total Acervo</span>
-                <div class="p-1.5 rounded-xl bg-surface-container-low text-primary">
-                  <span class="material-symbols-outlined text-[24px]">menu_book</span>
-                </div>
+        <!-- KPI 2: Visitas -->
+        <div class="relative bg-white rounded-xl border border-slate-200 pt-1 shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col justify-between">
+          <div class="absolute top-0 left-0 right-0 h-1 bg-[#C5A059]"></div>
+          <div class="p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[#64748B] uppercase tracking-wider">
+                {{ snapshot.visitsLabel }}
+              </span>
+              <div class="w-8 h-8 rounded-lg bg-amber-50 text-[#C5A059] flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]">group</span>
               </div>
-              <div class="text-center py-3">
-                <span class="font-display-hero text-[36px] xl:text-[40px] font-bold text-primary tracking-tight leading-none">
-                  {{ snapshot.totalAcervo.toLocaleString('es-MX') }}
-                </span>
-              </div>
+            </div>
+            <div class="py-2 text-center">
+              <span class="font-headline-lg !text-4xl font-extrabold text-[#1E293B] tracking-tight">
+                {{ snapshot.visits.toLocaleString('es-MX') }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-[#64748B]">
+              <span>Asistencia en sala</span>
+              <span class="text-[#C5A059] font-semibold">Periodo: {{ selectedPeriod }}</span>
             </div>
           </div>
+        </div>
 
-          <!-- KPI 2: Afluencia -->
-          <div class="flex flex-col justify-between p-5 rounded-2xl bg-surface-container-lowest shadow-sm border border-surface-container-high/60 hover:shadow-md transition-shadow">
-            <div class="flex flex-col gap-1 w-full">
-              <div class="flex items-center justify-between w-full">
-                <span class="font-label-md text-label-md text-on-surface-variant font-medium">
-                  {{ snapshot.visitsLabel }}
-                </span>
-                <div class="p-1.5 rounded-xl bg-surface-container-low text-secondary">
-                  <span class="material-symbols-outlined text-[24px]">group</span>
-                </div>
+        <!-- KPI 3: Préstamos Activos -->
+        <div class="relative bg-white rounded-xl border border-slate-200 pt-1 shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col justify-between">
+          <div class="absolute top-0 left-0 right-0 h-1 bg-[#1D4ED8]"></div>
+          <div class="p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[#64748B] uppercase tracking-wider">Préstamos Activos</span>
+              <div class="w-8 h-8 rounded-lg bg-blue-50 text-[#1D4ED8] flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]">assignment_turned_in</span>
               </div>
-              <div class="text-center py-3">
-                <span class="font-display-hero text-[36px] xl:text-[40px] font-bold text-primary tracking-tight leading-none">
-                  {{ snapshot.visits.toLocaleString('es-MX') }}
-                </span>
-              </div>
+            </div>
+            <div class="py-2 text-center">
+              <span class="font-headline-lg !text-4xl font-extrabold text-[#1E293B] tracking-tight">
+                {{ snapshot.activeLoans.toLocaleString('es-MX') }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-[#64748B]">
+              <span>Circulación vigente</span>
+              <span class="text-[#1E293B] font-semibold">Plazo 3 días</span>
             </div>
           </div>
+        </div>
 
-          <!-- KPI 3: Préstamos Activos -->
-          <div class="flex flex-col justify-between p-5 rounded-2xl bg-surface-container-lowest shadow-sm border border-surface-container-high/60 hover:shadow-md transition-shadow">
-            <div class="flex flex-col gap-1 w-full">
-              <div class="flex items-center justify-between w-full">
-                <span class="font-label-md text-label-md text-on-surface-variant font-medium">Préstamos Activos</span>
-                <div class="p-1.5 rounded-xl bg-surface-container-low text-primary-container">
-                  <span class="material-symbols-outlined text-[24px]">assignment_turned_in</span>
-                </div>
-              </div>
-              <div class="text-center py-3">
-                <span class="font-display-hero text-[36px] xl:text-[40px] font-bold text-primary tracking-tight leading-none">
-                  {{ snapshot.activeLoans.toLocaleString('es-MX') }}
-                </span>
+        <!-- KPI 4: Tasa de Devolución -->
+        <div class="relative bg-white rounded-xl border border-slate-200 pt-1 shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col justify-between">
+          <div class="absolute top-0 left-0 right-0 h-1 bg-[#15803D]"></div>
+          <div class="p-5 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[#64748B] uppercase tracking-wider">Tasa de Devolución</span>
+              <div class="w-8 h-8 rounded-lg bg-emerald-50 text-[#15803D] flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]">verified</span>
               </div>
             </div>
-          </div>
-
-          <!-- KPI 4: Tasa de Retorno -->
-          <div class="flex flex-col justify-between p-5 rounded-2xl bg-surface-container-lowest shadow-sm border border-surface-container-high/60 hover:shadow-md transition-shadow">
-            <div class="flex flex-col gap-1 w-full">
-              <div class="flex items-center justify-between w-full">
-                <span class="font-label-md text-label-md text-on-surface-variant font-medium">Tasa de Devolución</span>
-                <div class="p-1.5 rounded-xl bg-surface-container-low text-secondary">
-                  <span class="material-symbols-outlined text-[24px]">verified</span>
-                </div>
-              </div>
-              <div class="text-center py-2">
-                <span class="font-display-hero text-[36px] xl:text-[40px] font-bold text-primary tracking-tight leading-none">
-                  {{ snapshot.returnRate }}
-                </span>
-              </div>
+            <div class="py-2 text-center">
+              <span class="font-headline-lg !text-4xl font-extrabold text-[#1E293B] tracking-tight">
+                {{ snapshot.returnRate }}
+              </span>
             </div>
-            <div class="pt-2 flex items-center justify-end">
-              <span class="font-label-sm text-label-sm font-semibold text-secondary bg-surface-container-low px-2.5 py-0.5 rounded-md">
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
+              <span class="text-[#64748B]">Cumplimiento</span>
+              <span class="font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
                 {{ snapshot.returnBadge }}
               </span>
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <!-- Sección Central de Analítica Visual (2 Columnas Equilibradas) -->
-        <section class="dashboard-two-col">
-          <!-- Gráfica 1: Afluencia Semanal por Turno -->
-          <div class="flex flex-col p-6 rounded-2xl bg-surface-container-lowest shadow-sm border border-surface-container-high/60">
-            <div class="flex flex-col gap-4 w-full h-full justify-between">
-              <div class="flex items-center justify-between flex-wrap gap-2">
-                <div class="flex flex-col gap-0.5">
-                  <span class="font-label-lg text-label-lg font-bold text-primary">
-                    Afluencia Semanal por Turno
+      <!-- 4 Tarjetas de Gráficas y Estadísticas -->
+      <section class="dash-charts-grid" :class="{ 'opacity-70 transition-opacity': isLoading }">
+        <!-- Gráfica 1: Distribución de Visitas por Género -->
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-4 gap-2">
+              <h3 class="font-headline-sm !text-base font-bold text-[#1E293B]">Distribución de Visitas por Género</h3>
+              <span class="text-xs font-semibold text-[#1B396A] bg-blue-50 px-2.5 py-1 rounded-md border border-slate-200 shrink-0">
+                {{ genderDistribution.total.toLocaleString('es-MX') }} Visitas
+              </span>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-8 py-4">
+              <div class="relative w-44 h-44 flex items-center justify-center shrink-0">
+                <svg class="w-full h-full -rotate-90" viewBox="0 0 140 140">
+                  <circle cx="70" cy="70" fill="transparent" r="52" stroke="#E2E8F0" stroke-width="18"></circle>
+                  <circle
+                    v-if="genderDistribution.men > 0"
+                    cx="70"
+                    cy="70"
+                    fill="transparent"
+                    r="52"
+                    stroke="#1B396A"
+                    :stroke-dasharray="genderDistribution.menDash"
+                    stroke-dashoffset="0"
+                    stroke-width="18"
+                  ></circle>
+                  <circle
+                    v-if="genderDistribution.women > 0"
+                    cx="70"
+                    cy="70"
+                    fill="transparent"
+                    r="52"
+                    stroke="#C5A059"
+                    :stroke-dasharray="genderDistribution.womenDash"
+                    :stroke-dashoffset="genderDistribution.womenOffset"
+                    stroke-linecap="round"
+                    stroke-width="18"
+                  ></circle>
+                </svg>
+                <div class="absolute flex flex-col items-center justify-center">
+                  <span class="font-headline-md !text-2xl font-extrabold text-[#1E293B] leading-none">
+                    {{ genderDistribution.total.toLocaleString('es-MX') }}
                   </span>
-                  <span class="font-label-sm text-label-sm text-on-surface-variant">
-                    Distribución de ingresos a sala general
+                  <span class="text-[10px] text-[#64748B] uppercase font-semibold tracking-wider mt-1">
+                    Total Sala
                   </span>
-                </div>
-                <div class="flex items-center gap-3">
-                  <div class="flex items-center gap-1.5">
-                    <span class="w-3 h-3 rounded-full bg-[#1b396a]"></span>
-                    <span class="font-label-sm text-label-sm text-on-surface-variant font-medium">Matutino</span>
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <span class="w-3 h-3 rounded-full bg-[#c5a059]"></span>
-                    <span class="font-label-sm text-label-sm text-on-surface-variant font-medium">Vespertino</span>
-                  </div>
                 </div>
               </div>
 
-              <div class="w-full flex flex-col justify-end pt-4 pb-2">
-                <svg class="w-full h-44 overflow-visible" viewBox="0 0 500 160" role="img" aria-label="Gráfica de barras de afluencia semanal por turno">
-                  <template v-for="tick in yAxisScale.ticks" :key="tick.y">
-                    <line
-                      :stroke="tick.value === 0 ? '#c4c6d0' : '#eff4ff'"
-                      :stroke-dasharray="tick.value === 0 ? undefined : '3 3'"
-                      stroke-width="1"
-                      x1="40"
-                      x2="490"
-                      :y1="tick.y"
-                      :y2="tick.y"
-                    />
-                    <text fill="#747780" font-size="11" text-anchor="end" x="32" :y="tick.y + 4">
-                      {{ tick.value }}
-                    </text>
-                  </template>
+              <div class="flex flex-col gap-3 w-full max-w-[220px]">
+                <div class="p-3 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-3.5 h-3.5 rounded-full bg-[#1B396A] shrink-0 ring-2 ring-blue-200"></span>
+                    <div class="flex flex-col">
+                      <span class="text-xs font-semibold text-[#1E293B]">Masculino</span>
+                      <span class="text-[11px] text-[#64748B]">{{ genderDistribution.men }} asistencias</span>
+                    </div>
+                  </div>
+                  <span class="font-headline-sm text-sm font-bold text-[#1B396A]">{{ genderDistribution.menPct }}%</span>
+                </div>
+                <div class="p-3 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-3.5 h-3.5 rounded-full bg-[#C5A059] shrink-0 ring-2 ring-amber-200"></span>
+                    <div class="flex flex-col">
+                      <span class="text-xs font-semibold text-[#1E293B]">Femenino</span>
+                      <span class="text-[11px] text-[#64748B]">{{ genderDistribution.women }} asistencias</span>
+                    </div>
+                  </div>
+                  <span class="font-headline-sm text-sm font-bold text-[#C5A059]">{{ genderDistribution.womenPct }}%</span>
+                </div>
+              </div>
+            </div>
+          </div>
 
-                  <g v-for="day in barGeometry" :key="day.label" :transform="`translate(${day.x}, 0)`">
-                    <rect
-                      v-if="day.isPeak"
-                      fill="#dce9ff"
-                      height="135"
-                      opacity="0.5"
-                      rx="6"
-                      width="58"
-                      x="7"
-                      y="5"
-                    />
-                    <rect
-                      v-if="day.morningH > 0"
-                      fill="#1b396a"
-                      :height="day.morningH"
-                      rx="4"
-                      width="24"
-                      x="10"
-                      :y="day.morningY"
-                    >
-                      <title>{{ day.label }} • Matutino: {{ day.morning }}</title>
-                    </rect>
-                    <rect
-                      v-if="day.afternoonH > 0"
-                      fill="#c5a059"
-                      :height="day.afternoonH"
-                      rx="4"
-                      width="24"
-                      x="38"
-                      :y="day.afternoonY"
-                    >
-                      <title>{{ day.label }} • Vespertino: {{ day.afternoon }}</title>
-                    </rect>
-                    <text
-                      :fill="day.isPeak ? '#1b396a' : '#44474f'"
-                      font-size="11"
-                      :font-weight="day.isPeak ? '700' : '600'"
-                      text-anchor="middle"
-                      x="36"
-                      y="156"
-                    >
-                      {{ day.label }}
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-[#64748B]">
+            <span class="flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[16px] text-[#C5A059]">insights</span>
+              <span>Asistencia registrada en bitácora</span>
+            </span>
+            <button
+              type="button"
+              class="font-semibold text-[#1B396A] hover:underline cursor-pointer"
+              @click="router.push('/attendance')"
+            >
+              Ver detalle
+            </button>
+          </div>
+        </div>
+
+        <!-- Gráfica 2: Préstamos por Carrera -->
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-4 gap-2">
+              <h3 class="font-headline-sm !text-base font-bold text-[#1E293B]">Préstamos por Carrera</h3>
+              <span class="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md shrink-0">
+                {{ selectedPeriod }}
+              </span>
+            </div>
+
+            <div v-if="careerSegments.length === 0" class="py-12 text-center text-xs text-[#64748B]">
+              Sin actividad registrada por carrera en este periodo.
+            </div>
+            <div v-else class="flex flex-col sm:flex-row items-center justify-center gap-6 py-2">
+              <div class="relative w-44 h-44 flex items-center justify-center shrink-0">
+                <svg class="w-full h-full -rotate-90" viewBox="0 0 140 140">
+                  <circle cx="70" cy="70" fill="transparent" r="52" stroke="#E2E8F0" stroke-width="18"></circle>
+                  <circle
+                    v-for="seg in careerSegments"
+                    :key="seg.name"
+                    cx="70"
+                    cy="70"
+                    fill="transparent"
+                    r="52"
+                    :stroke="seg.color"
+                    :stroke-dasharray="seg.dashArray"
+                    :stroke-dashoffset="seg.dashOffset"
+                    stroke-width="18"
+                  ></circle>
+                </svg>
+                <div class="absolute flex flex-col items-center justify-center">
+                  <span class="font-headline-md !text-2xl font-extrabold text-[#1E293B] leading-none">100%</span>
+                  <span class="text-[10px] text-[#64748B] uppercase font-semibold tracking-wider mt-1">
+                    Total Carreras
+                  </span>
+                </div>
+              </div>
+
+              <div class="dash-career-legend w-full max-w-[240px] text-xs">
+                <div
+                  v-for="seg in careerSegments"
+                  :key="seg.name"
+                  class="flex items-center justify-between px-2 py-1 rounded bg-slate-50"
+                >
+                  <div class="flex items-center gap-1.5 truncate">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ backgroundColor: seg.color }"></span>
+                    <span class="text-[11px] text-[#1E293B] truncate">{{ seg.name }}</span>
+                  </div>
+                  <span class="font-headline-sm text-[11px] font-bold text-[#1E293B] ml-2">{{ seg.percent }}%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-[#64748B]">
+            <span>
+              Mayor volumen de préstamo:
+              <strong class="text-[#0F2548]">{{ topCareer ? `${topCareer.name} (${topCareer.percent}%)` : 'N/A' }}</strong>
+            </span>
+            <button
+              type="button"
+              class="font-semibold text-[#1B396A] hover:underline cursor-pointer"
+              @click="router.push('/circulation')"
+            >
+              Ver desglose
+            </button>
+          </div>
+        </div>
+
+        <!-- Gráfica 3: Visitas Totales Semanales -->
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <h3 class="font-headline-sm !text-base font-bold text-[#1E293B]">Visitas Totales Semanales</h3>
+              <div class="flex items-center gap-3 text-xs shrink-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-3 h-3 rounded-sm bg-[#1B396A]"></span>
+                  <span class="font-medium text-[#1E293B] text-[11px]">Días regulares</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <span class="w-3 h-3 rounded-sm bg-[#C5A059]"></span>
+                  <span class="font-medium text-[#1E293B] text-[11px]">Día pico</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="w-full pt-1">
+              <svg class="w-full h-48 overflow-visible" viewBox="0 0 500 170">
+                <template v-for="tick in weeklyScale.ticks" :key="tick.y">
+                  <line
+                    :stroke="tick.value === 0 ? '#CBD5E1' : '#E2E8F0'"
+                    :stroke-dasharray="tick.value === 0 ? undefined : '3 3'"
+                    stroke-width="1"
+                    x1="35"
+                    x2="485"
+                    :y1="tick.y"
+                    :y2="tick.y"
+                  ></line>
+                  <text fill="#94A3B8" font-size="9.5" text-anchor="end" x="28" :y="tick.y + 3">
+                    {{ tick.value }}
+                  </text>
+                </template>
+
+                <template v-for="bar in weeklyBarsGeometry" :key="bar.label">
+                  <rect
+                    v-if="bar.height > 0"
+                    :fill="bar.isPeak ? '#C5A059' : '#1B396A'"
+                    :height="bar.height"
+                    rx="4"
+                    :width="bar.width"
+                    :x="bar.x"
+                    :y="bar.y"
+                  ></rect>
+                  <g v-if="bar.isPeak && bar.total > 0" :transform="`translate(${bar.centerX}, ${Math.max(18, bar.y - 17)})`">
+                    <rect fill="#C5A059" height="16" rx="4" width="60" x="-30" y="-11"></rect>
+                    <text fill="#0F2548" font-size="10" font-weight="800" text-anchor="middle" x="0" y="1">
+                      Pico: {{ bar.total }}
                     </text>
                   </g>
-                </svg>
-              </div>
-
-              <div class="flex items-center gap-1.5 pt-3 border-t border-surface-container-low text-on-surface-variant font-body-sm text-body-sm">
-                <span class="material-symbols-outlined text-[16px] text-secondary">event_available</span>
-                <span>Pico de concurrencia: <strong class="text-primary">{{ snapshot.peakText }}</strong></span>
-              </div>
+                  <text
+                    v-else
+                    fill="#1B396A"
+                    font-size="11"
+                    font-weight="700"
+                    text-anchor="middle"
+                    :x="bar.centerX"
+                    :y="Math.max(18, bar.y - 7)"
+                  >
+                    {{ bar.total }}
+                  </text>
+                  <text
+                    :fill="bar.isPeak ? '#1B396A' : '#64748B'"
+                    font-size="11"
+                    :font-weight="bar.isPeak ? '700' : '600'"
+                    text-anchor="middle"
+                    :x="bar.centerX"
+                    y="157"
+                  >
+                    {{ bar.label }}
+                  </text>
+                </template>
+              </svg>
             </div>
           </div>
 
-          <!-- Gráfica 2: Préstamos y Consulta por Carrera -->
-          <div class="flex flex-col p-6 rounded-2xl bg-surface-container-lowest shadow-sm border border-surface-container-high/60">
-            <div class="flex flex-col gap-3 w-full">
-              <div class="flex items-center justify-between pb-1 gap-2">
-                <div class="flex flex-col gap-0.5">
-                  <span class="font-label-lg text-label-lg font-bold text-primary">
-                    Préstamos y Consulta por Carrera
-                  </span>
-                  <span class="font-label-sm text-label-sm text-on-surface-variant">
-                    Demanda porcentual de material por especialidad
-                  </span>
-                </div>
-                <span class="font-label-sm text-label-sm font-semibold text-primary bg-surface-container-low px-2.5 py-0.5 rounded-md shrink-0">
-                  {{ snapshot.careers.length }} Ingenierías
-                </span>
-              </div>
-
-              <div v-if="snapshot.careers.length === 0" class="py-8 text-center text-sm text-on-surface-variant">
-                Sin carreras registradas en el catálogo.
-              </div>
-              <div v-else class="flex flex-col gap-2.5 pt-1">
-                <div v-for="career in snapshot.careers" :key="career.name" class="flex flex-col gap-1">
-                  <div class="flex justify-between gap-2 font-label-sm text-label-sm">
-                    <span class="text-primary font-medium truncate">{{ career.name }}</span>
-                    <span class="text-on-surface-variant shrink-0">
-                      {{ career.percent }}%
-                      <span class="text-outline text-[10px]">
-                        ({{ career.loans }} prést. • {{ career.visits }} vis.)
-                      </span>
-                    </span>
-                  </div>
-                  <div class="w-full h-2 rounded-full bg-surface-container-low overflow-hidden">
-                    <div
-                      class="h-full rounded-full transition-all duration-300"
-                      :style="{ width: `${career.percent}%`, backgroundColor: career.color }"
-                    ></div>
-                  </div>
-                </div>
-              </div>
-            </div>
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-[#64748B]">
+            <span class="truncate">{{ snapshot.peakText }}</span>
+            <span class="text-[#C5A059] font-semibold flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-md border border-[#C5A059]/30 shrink-0">
+              <span class="material-symbols-outlined text-[15px]">trending_up</span> Pico semanal
+            </span>
           </div>
-        </section>
+        </div>
 
-        <!-- Fila Inferior: 2 Paneles de Detalle Operativo -->
-        <section class="dashboard-two-col">
-          <!-- Panel Izquierdo: Top 5 Libros Más Solicitados -->
-          <div class="flex flex-col p-6 rounded-2xl bg-surface-container-lowest shadow-sm border border-surface-container-high/60">
-            <div class="flex flex-col gap-4 w-full">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex flex-col gap-0.5">
-                  <span class="font-label-lg text-label-lg font-bold text-primary">
-                    Top 5 Libros Más Solicitados
-                  </span>
-                  <span class="font-label-sm text-label-sm text-on-surface-variant">
-                    Títulos con mayor circulación del periodo
-                  </span>
-                </div>
-                <span class="font-label-sm text-label-sm font-semibold text-secondary bg-surface-container-low px-2.5 py-0.5 rounded-md shrink-0">
-                  {{ selectedPeriod === 'Ciclo' ? 'Ciclo Activo' : selectedPeriod }}
-                </span>
-              </div>
+        <!-- Gráfica 4: Top 5 libros más solicitados -->
+        <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="font-headline-sm !text-base font-bold text-[#1E293B]">Top 5 libros mas solicitados</h3>
+            </div>
 
-              <div v-if="snapshot.topBooks.length === 0" class="py-10 text-center text-sm text-on-surface-variant">
-                Sin préstamos registrados en este periodo.
-              </div>
-              <div v-else class="flex flex-col divide-y divide-surface-container-low">
-                <div
-                  v-for="book in snapshot.topBooks"
-                  :key="book.rank"
-                  class="flex items-center justify-between gap-3 py-2.5"
-                >
-                  <div class="flex items-center gap-3 min-w-0">
-                    <div
-                      :class="[
-                        'w-7 h-7 rounded-lg flex items-center justify-center font-bold text-label-sm shrink-0',
-                        book.rank <= 3
-                          ? 'bg-[#1b396a] text-white'
-                          : 'text-primary bg-surface-container-high',
-                      ]"
-                    >
+            <div v-if="topBooksWithProgress.length === 0" class="py-12 text-center text-xs text-[#64748B]">
+              Sin solicitudes de libros registradas en este periodo.
+            </div>
+            <div v-else class="flex flex-col gap-3.5 pt-1">
+              <div v-for="book in topBooksWithProgress" :key="book.rank" class="flex flex-col gap-1">
+                <div class="flex items-center justify-between text-xs gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-5 h-5 rounded-md bg-[#1B396A] text-white font-bold text-[10px] flex items-center justify-center shrink-0">
                       {{ book.rank }}
-                    </div>
-                    <div class="flex flex-col min-w-0">
-                      <span class="font-label-md text-label-md font-semibold text-primary truncate">
-                        {{ book.title }}
-                      </span>
-                      <span class="font-label-sm text-label-sm text-on-surface-variant truncate">
-                        {{ book.author }}
-                      </span>
-                    </div>
-                  </div>
-                  <div class="flex flex-col items-end shrink-0">
-                    <span class="font-label-md text-label-md font-bold text-primary">
-                      {{ book.loans }}
-                      <span class="text-on-surface-variant font-normal text-label-sm">
-                        {{ book.loans === 1 ? 'préstamo' : 'préstamos' }}
-                      </span>
                     </span>
-                    <span class="font-label-sm text-label-sm text-outline">Dewey {{ book.dewey }}</span>
+                    <span class="font-semibold text-[#1E293B] truncate max-w-[220px]">{{ book.title }}</span>
+                    <span class="text-[11px] text-[#64748B] hidden sm:inline truncate">• {{ book.author }}</span>
                   </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                      {{ book.dewey }}
+                    </span>
+                    <span class="font-bold text-[#1B396A]">
+                      {{ book.loans }} <span class="font-normal text-[10px] text-[#64748B]">sol.</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div :class="['h-full rounded-full', book.barColor]" :style="{ width: `${book.barWidthPct}%` }"></div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Panel Derecho: Distribución de Usuarios por Género -->
-          <div class="flex flex-col justify-between p-6 rounded-2xl bg-surface-container-lowest shadow-sm border border-surface-container-high/60">
-            <div class="flex flex-col justify-between h-full w-full gap-4">
-              <div class="flex flex-col gap-3">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex flex-col gap-0.5">
-                    <span class="font-label-lg text-label-lg font-bold text-primary">
-                      Distribución de Usuarios por Género
-                    </span>
-                    <span class="font-label-sm text-label-sm text-on-surface-variant">
-                      Proporción de visitantes registrados en sala
-                    </span>
-                  </div>
-                  <span class="font-label-sm text-label-sm font-semibold text-secondary bg-surface-container-low px-2.5 py-0.5 rounded-md shrink-0">
-                    {{ genderDistribution.total.toLocaleString('es-MX') }} Visitas
-                  </span>
-                </div>
-
-                <div class="flex flex-col sm:flex-row items-center justify-around gap-4 py-3">
-                  <div class="relative flex items-center justify-center">
-                    <svg class="w-36 h-36 -rotate-90" viewBox="0 0 120 120" role="img" aria-label="Distribución de usuarios por género">
-                      <circle cx="60" cy="60" fill="transparent" r="45" stroke="#eff4ff" stroke-width="16" />
-                      <circle
-                        v-if="genderDistribution.men > 0"
-                        cx="60"
-                        cy="60"
-                        fill="transparent"
-                        r="45"
-                        stroke="#1b396a"
-                        :stroke-dasharray="DONUT_CIRCUMFERENCE"
-                        :stroke-dashoffset="genderDistribution.menOffset"
-                        stroke-width="16"
-                      />
-                      <circle
-                        v-if="genderDistribution.women > 0"
-                        cx="60"
-                        cy="60"
-                        fill="transparent"
-                        r="45"
-                        stroke="#c5a059"
-                        :stroke-dasharray="DONUT_CIRCUMFERENCE"
-                        :stroke-dashoffset="genderDistribution.womenOffset"
-                        stroke-linecap="round"
-                        stroke-width="16"
-                        :transform="genderDistribution.womenTransform"
-                      />
-                    </svg>
-                    <div class="absolute flex flex-col items-center justify-center">
-                      <span class="font-headline-sm text-headline-sm font-bold text-primary leading-none">
-                        {{ genderDistribution.total.toLocaleString('es-MX') }}
-                      </span>
-                      <span class="font-label-sm text-[10px] text-on-surface-variant uppercase tracking-wider mt-0.5">
-                        Total
-                      </span>
-                    </div>
-                  </div>
-
-                  <div class="flex flex-col gap-2.5">
-                    <div class="flex items-center gap-2.5 rounded-xl bg-surface-container-low px-3.5 py-2.5">
-                      <span class="w-3 h-3 rounded-full shrink-0 bg-[#1b396a]"></span>
-                      <div class="flex flex-col">
-                        <span class="font-label-md text-label-md font-semibold text-primary">
-                          Hombres: {{ genderDistribution.menPct }}%
-                        </span>
-                        <span class="font-label-sm text-label-sm text-on-surface-variant">
-                          {{ genderDistribution.men.toLocaleString('es-MX') }} visitas
-                        </span>
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-2.5 rounded-xl bg-surface-container-low px-3.5 py-2.5">
-                      <span class="w-3 h-3 rounded-full shrink-0 bg-[#c5a059]"></span>
-                      <div class="flex flex-col">
-                        <span class="font-label-md text-label-md font-semibold text-secondary">
-                          Mujeres: {{ genderDistribution.womenPct }}%
-                        </span>
-                        <span class="font-label-sm text-label-sm text-on-surface-variant">
-                          {{ genderDistribution.women.toLocaleString('es-MX') }} visitas
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="pt-3 flex items-center justify-between gap-2 border-t border-surface-container-low">
-                <div class="flex items-center gap-1.5 text-on-surface-variant font-body-sm text-body-sm">
-                  <span class="material-symbols-outlined text-[16px] text-secondary">insights</span>
-                  <span>
-                    {{ genderDistribution.total > 0 ? 'Datos en vivo desde Registro de Asistencia' : 'Sin visitas en este periodo' }}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  class="text-primary hover:text-primary-container font-label-md text-label-md font-semibold flex items-center gap-0.5 shrink-0"
-                  @click="goToDemographicDetail"
-                >
-                  <span>Detalle Demográfico</span>
-                  <span class="material-symbols-outlined text-[16px]">chevron_right</span>
-                </button>
-              </div>
-            </div>
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-[#64748B]">
+            <span>Rotación activa en estantería abierta</span>
+            <button
+              type="button"
+              class="font-semibold text-[#1B396A] hover:underline flex items-center gap-0.5 cursor-pointer"
+              @click="router.push('/inventory')"
+            >
+              <span>Ver catálogo completo</span>
+              <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
+            </button>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </main>
   </div>
 </template>
 
 <style scoped>
-.dashboard-kpi-grid {
+/* Isolated grids to avoid global.css .grid collision */
+.dash-kpi-grid {
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 1fr));
   gap: 1.25rem;
 }
 
-@media (min-width: 640px) {
-  .dashboard-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1280px) {
-  .dashboard-kpi-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-.dashboard-two-col {
+.dash-charts-grid {
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 1fr));
   gap: 1.5rem;
 }
 
-@media (min-width: 1024px) {
-  .dashboard-two-col {
+.dash-career-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+@media (min-width: 640px) {
+  .dash-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dash-career-legend {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .dash-charts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .dash-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 </style>
