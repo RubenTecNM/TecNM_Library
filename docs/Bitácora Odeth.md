@@ -869,6 +869,19 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
 - **Vistas actualizadas:** se reemplazó el header anterior en **Panel** (`DashboardView.vue`), **Préstamos** (`CirculationView.vue`), **Devolución** (`ReturnsView.vue`) y **Asistencia** (`AttendanceView.vue`) por `<InstitutionalHeader />`.
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
+---
+
+## Entrada 36 — Integración de diseño `Prestamos5` en **Préstamos** (`CirculationView.vue`)
+
+**Fecha:** 2026-12-01  
+**Alcance:** Frontend (`frontend/src/modules/circulation/views/CirculationView.vue`).
+
+### Qué se modificó
+- **`CirculationView.vue`:** se integró el diseño definitivo de `Prestamos5` conservando `<InstitutionalHeader />` superior y el menú lateral (`MainLayout.vue`), conectado a la API real (`/api/circulation/loans`, `/api/books`):
+  - **Registrar Préstamo:** búsqueda de prestatario (con conteo `0 / 3` a `3 / 3`, alerta por límite de 3 préstamos y botones demo), búsqueda de ejemplar por folio en el inventario real, cálculo automático de devolución (`+3 días`), folio autogenerado y emisión del modal **Comprobante de Préstamo** imprimible.
+  - **Bitácora de Circulación:** pestañas rápidas (*Activos*, *Entrega Hoy*, *Vencidos*, *Historial*), filtro por carrera, exportación CSV, sincronización, acciones *Devolución* / *Renovar* / *Recordatorio* y paginación configurable.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
 
 
 
