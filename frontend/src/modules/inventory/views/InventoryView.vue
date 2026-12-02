@@ -1462,43 +1462,33 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="inventory-view w-full flex-1 bg-[#f5f7fc]">
+  <main class="inventory-view w-full flex-1 bg-[#F4F6F9] pb-12">
         <!-- Top Hero Banner Section -->
-        <section class="relative w-full bg-gradient-to-b from-[#001838] via-[#00285a] to-[#0c3770] px-4 sm:px-space-xl pt-7 pb-7 text-on-primary overflow-hidden shadow-md">
-          <div class="absolute inset-0 opacity-10 bg-[radial-gradient(#C5A059_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none"></div>
-          <div class="absolute -right-20 -top-24 w-96 h-96 rounded-full bg-[#C5A059]/10 blur-3xl pointer-events-none"></div>
-          <div class="absolute -left-20 bottom-0 w-80 h-80 rounded-full bg-blue-500/10 blur-3xl pointer-events-none"></div>
-
-          <div class="relative max-w-[1600px] mx-auto flex flex-col gap-4">
-            <div class="flex flex-col lg:flex-row items-center justify-between gap-4 text-center lg:text-left">
-              <div class="flex flex-col gap-1 max-w-3xl">
-                <div class="flex items-center justify-center lg:justify-start gap-2">
-                  <span class="hidden sm:inline-block text-white/40 text-xs">•</span>
-                  <span class="hidden sm:inline-block font-citation-code text-xs text-white/70">
-                    Módulo de Bibliotecarios
-                  </span>
-                </div>
-                <div class="flex flex-wrap items-baseline justify-center lg:justify-start gap-2 mt-0.5">
-                  <h1 class="font-display-hero !text-[30px] lg:!text-[36px] font-extrabold text-white tracking-tight !leading-none">
-                    Biblioteca
-                  </h1>
-                  <span class="font-headline-md text-[20px] lg:text-[24px] font-semibold text-[#ecd49c] tracking-wide">
-                    Tec Monclova
-                  </span>
-                </div>
-                <p class="font-body-md text-xs !text-[#c3d5f5] !max-w-2xl leading-relaxed">
-                  Panel Administrativo de Control y Catalogación del Acervo Físico. Gestione estados de disponibilidad, control técnico de ejemplares, mantenimiento de volúmenes y fichas topográficas Dewey.
-                </p>
+        <section class="relative w-full bg-gradient-to-r from-[#1B396A] via-[#17325D] to-[#0F2548] px-4 sm:px-8 pt-7 pb-7 text-white shadow-md">
+          <div class="max-w-[1720px] mx-auto flex flex-col gap-4">
+            <div class="flex flex-col gap-1 max-w-4xl">
+              <span class="text-xs font-medium text-white/70 tracking-wide">Módulo de Bibliotecarios</span>
+              <div class="flex flex-wrap items-baseline gap-2.5 mt-0.5">
+                <h1 class="font-headline-lg !text-[32px] font-extrabold text-white tracking-tight !leading-none">
+                  Biblioteca
+                </h1>
+                <span class="font-headline-md !text-[24px] font-bold text-[#C5A059] tracking-wide">
+                  Tec Monclova
+                </span>
               </div>
+              <p class="text-xs !text-[#C3D5F5] !max-w-3xl leading-relaxed mt-0.5">
+                Panel Administrativo de Control y Catalogación del Acervo Físico. Gestione estados de disponibilidad, control técnico de ejemplares, mantenimiento de volúmenes y fichas topográficas Dewey.
+              </p>
             </div>
 
-            <div class="bg-white/95 backdrop-blur-md p-3.5 rounded-2xl shadow-lg border border-white/40 text-on-surface">
-              <form class="flex flex-col lg:flex-row items-stretch gap-2.5" @submit.prevent="runImmediateSearch">
+            <!-- Search Box -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200/80 p-2.5 text-[#1E293B]">
+              <form class="flex flex-col sm:flex-row items-stretch gap-2.5" @submit.prevent="runImmediateSearch">
                 <div class="relative flex-1 flex items-center">
                   <span
                     :class="[
-                      'material-symbols-outlined absolute left-4 text-primary text-xl pointer-events-none',
-                      isSearching ? 'animate-spin' : '',
+                      'material-symbols-outlined absolute left-3.5 text-slate-400 text-xl pointer-events-none',
+                      isSearching ? 'animate-spin text-[#1B396A]' : '',
                     ]"
                   >
                     {{ isSearching ? 'progress_activity' : 'search' }}
@@ -1506,15 +1496,15 @@ onBeforeUnmount(() => {
                   <input
                     id="searchKeyword"
                     v-model="searchKeyword"
-                    class="inventory-input w-full !h-11 !min-h-0 !pl-11 !pr-10 !py-0 bg-slate-50 text-on-surface font-body-md !text-xs placeholder:text-slate-400 !rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-tecnm-gold focus:bg-white transition-all shadow-inner"
-                    placeholder="Buscar por título, tema (ej. Literatura, Derecho), código Dewey o folio..."
+                    class="inventory-input w-full !h-11 !min-h-0 !pl-11 !pr-10 !py-0 bg-white sm:bg-[#F8FAFC] text-[#1E293B] !text-xs placeholder:text-[#94A3B8] !rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#1B396A] focus:bg-white transition-all"
+                    placeholder="Buscar por título, autor, especialidad, código Dewey o ID de inventario..."
                     type="text"
                     autocomplete="off"
                     aria-label="Buscar en el inventario"
                   />
                   <button
                     v-if="searchKeyword"
-                    class="absolute right-3 p-1 text-slate-400 hover:text-primary rounded-full transition-colors"
+                    class="absolute right-3 p-1 text-slate-400 hover:text-[#1E293B] rounded-full transition-colors"
                     title="Borrar búsqueda"
                     type="button"
                     @click="clearSearch"
@@ -1523,228 +1513,181 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
                 <button
-                  class="h-11 px-7 bg-gradient-to-r from-primary to-[#184580] hover:from-[#001738] hover:to-primary text-white font-headline-sm text-xs rounded-xl transition-all flex items-center justify-center gap-2 shadow-md shadow-primary/30 active:scale-95 border border-white/20 shrink-0"
+                  class="h-11 px-7 bg-[#1B396A] hover:bg-[#244B88] text-white text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 shadow-sm shrink-0 active:scale-[0.98]"
                   type="submit"
                 >
-                  <span class="material-symbols-outlined text-tecnm-gold-light text-lg">search</span>
-                  <span class="font-bold tracking-wide">Buscar</span>
+                  <span class="material-symbols-outlined text-[#C5A059] text-lg">search</span>
+                  <span>Buscar</span>
                 </button>
               </form>
             </div>
           </div>
         </section>
 
-        <!-- Metric & Inventory Quick Status Strip (3 columns x 2 rows = 6 cards) -->
-        <section class="w-full px-4 sm:px-space-xl pt-5 pb-1 relative z-20">
-          <div class="max-w-[1600px] mx-auto inventory-metrics-grid">
-            <!-- Fila 1, Columna 1: TOTAL -->
+        <!-- 6 KPI Metric Cards -->
+        <section class="w-full px-4 sm:px-8 pt-6 pb-2 relative z-20">
+          <div class="max-w-[1720px] mx-auto inventory-metrics-grid">
+            <!-- 1. Total -->
             <button
               type="button"
               :class="[
-                'bg-white p-4 rounded-2xl shadow-sm border text-left flex items-center gap-3.5 hover:border-tecnm-gold/50 transition-all cursor-pointer',
-                selectedStatus === 'all' ? 'border-primary/40 ring-2 ring-primary/15' : 'border-slate-200/80',
+                'bg-white p-4 rounded-xl shadow-sm border text-left flex items-center gap-3.5 hover:border-[#1B396A]/40 transition-all cursor-pointer',
+                selectedStatus === 'all' ? 'border-[#1B396A]/50 ring-2 ring-[#1B396A]/15' : 'border-[#E2E8F0]',
               ]"
               @click="setStatusFilter('all')"
             >
-              <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-[#002351] to-[#1b396a] text-[#ecd49c] flex items-center justify-center shrink-0 shadow-sm">
-                <span class="material-symbols-outlined text-[22px]">menu_book</span>
+              <div class="w-11 h-11 rounded-lg bg-[#EBF3FF] text-[#1B396A] flex items-center justify-center shrink-0 shadow-sm">
+                <span class="material-symbols-outlined text-[24px]">menu_book</span>
               </div>
               <div class="flex flex-col min-w-0">
-                <span class="font-headline-md text-xl xl:text-2xl text-primary font-bold leading-tight tracking-tight whitespace-nowrap">
+                <span class="font-headline-md !text-[26px] font-bold text-[#1E293B] leading-none">
                   {{ displayMetrics.totalBooks.toLocaleString('es-MX') }}
                 </span>
-                <span class="font-label-md text-[11px] xl:text-xs font-semibold text-slate-500 uppercase tracking-wider mt-0.5 whitespace-nowrap">
-                  Total
+                <span class="text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mt-1">
+                  Total Ejemplares
                 </span>
               </div>
             </button>
 
-            <!-- Fila 1, Columna 2: DISPONIBLES -->
+            <!-- 2. Disponibles -->
             <button
               type="button"
               :class="[
-                'bg-white p-4 rounded-2xl shadow-sm border text-left flex items-center gap-3.5 hover:border-emerald-400/50 transition-all cursor-pointer',
-                selectedStatus === 'disponible' ? 'border-[#15803D] ring-2 ring-[#15803D]/20' : 'border-slate-200/80',
+                'bg-white p-4 rounded-xl shadow-sm border text-left flex items-center gap-3.5 hover:border-emerald-400/50 transition-all cursor-pointer',
+                selectedStatus === 'disponible' ? 'border-[#15803D] ring-2 ring-[#15803D]/20' : 'border-[#E2E8F0]',
               ]"
               @click="toggleStatusFilter('disponible')"
             >
-              <div class="w-11 h-11 rounded-xl bg-[#D1FAE5] text-[#15803D] flex items-center justify-center shrink-0">
-                <span class="material-symbols-outlined text-[22px]">check_circle</span>
+              <div class="w-11 h-11 rounded-lg bg-[#D1FAE5] text-[#15803D] flex items-center justify-center shrink-0 shadow-sm">
+                <span class="material-symbols-outlined text-[24px]">check_circle</span>
               </div>
               <div class="flex flex-col min-w-0">
-                <span class="font-headline-md text-xl xl:text-2xl text-[#15803D] font-bold leading-tight tracking-tight whitespace-nowrap">
+                <span class="font-headline-md !text-[26px] font-bold text-[#1E293B] leading-none">
                   {{ displayMetrics.availableCount.toLocaleString('es-MX') }}
                 </span>
-                <span class="font-label-md text-[11px] xl:text-xs font-semibold text-slate-500 uppercase tracking-wider mt-0.5 whitespace-nowrap">
+                <span class="text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mt-1">
                   Disponibles
                 </span>
               </div>
             </button>
 
-            <!-- Fila 1, Columna 3: PRESTADOS -->
+            <!-- 3. Prestados -->
             <button
               type="button"
               :class="[
-                'bg-white p-4 rounded-2xl shadow-sm border text-left flex items-center gap-3.5 hover:border-blue-400/50 transition-all cursor-pointer',
-                selectedStatus === 'prestado' ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20' : 'border-slate-200/80',
+                'bg-white p-4 rounded-xl shadow-sm border text-left flex items-center gap-3.5 hover:border-blue-400/50 transition-all cursor-pointer',
+                selectedStatus === 'prestado' ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/20' : 'border-[#E2E8F0]',
               ]"
               @click="toggleStatusFilter('prestado')"
             >
-              <div class="w-11 h-11 rounded-xl bg-[#DBEAFE] text-[#1D4ED8] flex items-center justify-center shrink-0">
-                <span class="material-symbols-outlined text-[22px]">sync_alt</span>
+              <div class="w-11 h-11 rounded-lg bg-[#E0F2FE] text-[#1D4ED8] flex items-center justify-center shrink-0 shadow-sm">
+                <span class="material-symbols-outlined text-[24px]">sync_alt</span>
               </div>
               <div class="flex flex-col min-w-0">
-                <span class="font-headline-md text-xl xl:text-2xl text-[#1D4ED8] font-bold leading-tight tracking-tight whitespace-nowrap">
-                  {{ displayMetrics.borrowedCount }}
+                <span class="font-headline-md !text-[26px] font-bold text-[#1E293B] leading-none">
+                  {{ displayMetrics.borrowedCount.toLocaleString('es-MX') }}
                 </span>
-                <span class="font-label-md text-[11px] xl:text-xs font-semibold text-slate-500 uppercase tracking-wider mt-0.5 whitespace-nowrap">
+                <span class="text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mt-1">
                   Prestados
                 </span>
               </div>
             </button>
 
-            <!-- Fila 2, Columna 1: REPARACIÓN -->
+            <!-- 4. En Reparación -->
             <button
               type="button"
               :class="[
-                'bg-white p-4 rounded-2xl shadow-sm border text-left flex items-center gap-3.5 hover:border-amber-400/50 transition-all cursor-pointer',
-                selectedStatus === 'reparacion' ? 'border-[#D97706] ring-2 ring-[#D97706]/20' : 'border-slate-200/80',
+                'bg-white p-4 rounded-xl shadow-sm border text-left flex items-center gap-3.5 hover:border-amber-400/50 transition-all cursor-pointer',
+                selectedStatus === 'reparacion' ? 'border-[#D97706] ring-2 ring-[#D97706]/20' : 'border-[#E2E8F0]',
               ]"
               @click="toggleStatusFilter('reparacion')"
             >
-              <div class="w-11 h-11 rounded-xl bg-[#FEF3C7] text-[#D97706] flex items-center justify-center shrink-0">
-                <span class="material-symbols-outlined text-[22px]">build_circle</span>
+              <div class="w-11 h-11 rounded-lg bg-[#FEF3C7] text-[#D97706] flex items-center justify-center shrink-0 shadow-sm">
+                <span class="material-symbols-outlined text-[24px]">build_circle</span>
               </div>
               <div class="flex flex-col min-w-0">
-                <span class="font-headline-md text-xl xl:text-2xl text-[#D97706] font-bold leading-tight tracking-tight whitespace-nowrap">
-                  {{ displayMetrics.repairCount }}
+                <span class="font-headline-md !text-[26px] font-bold text-[#1E293B] leading-none">
+                  {{ displayMetrics.repairCount.toLocaleString('es-MX') }}
                 </span>
-                <span class="font-label-md text-[11px] xl:text-xs font-semibold text-slate-500 uppercase tracking-wider mt-0.5 whitespace-nowrap">
-                  Reparación
+                <span class="text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mt-1">
+                  En Reparación
                 </span>
               </div>
             </button>
 
-            <!-- Fila 2, Columna 2: EN BAJA -->
+            <!-- 5. En Baja -->
             <button
               type="button"
               :class="[
-                'bg-white p-4 rounded-2xl shadow-sm border text-left flex items-center gap-3.5 hover:border-rose-400/50 transition-all cursor-pointer',
-                selectedStatus === 'baja' ? 'border-[#DC2626] ring-2 ring-[#DC2626]/20' : 'border-slate-200/80',
+                'bg-white p-4 rounded-xl shadow-sm border text-left flex items-center gap-3.5 hover:border-rose-400/50 transition-all cursor-pointer',
+                selectedStatus === 'baja' ? 'border-[#DC2626] ring-2 ring-[#DC2626]/20' : 'border-[#E2E8F0]',
               ]"
               @click="toggleStatusFilter('baja')"
             >
-              <div class="w-11 h-11 rounded-xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0">
-                <span class="material-symbols-outlined text-[22px]">delete_forever</span>
+              <div class="w-11 h-11 rounded-lg bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0 shadow-sm">
+                <span class="material-symbols-outlined text-[24px]">archive</span>
               </div>
               <div class="flex flex-col min-w-0">
-                <span class="font-headline-md text-xl xl:text-2xl text-[#DC2626] font-bold leading-tight tracking-tight whitespace-nowrap">
-                  {{ displayMetrics.discardCount }}
+                <span class="font-headline-md !text-[26px] font-bold text-[#1E293B] leading-none">
+                  {{ displayMetrics.discardCount.toLocaleString('es-MX') }}
                 </span>
-                <span class="font-label-md text-[11px] xl:text-xs font-semibold text-slate-500 uppercase tracking-wider mt-0.5 whitespace-nowrap">
+                <span class="text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mt-1">
                   En Baja
                 </span>
               </div>
             </button>
 
-            <!-- Fila 2, Columna 3: CATÁLOGO -->
+            <!-- 6. En Catálogo -->
             <button
               type="button"
               :class="[
-                'bg-white p-4 rounded-2xl shadow-sm border text-left flex items-center gap-3.5 hover:border-purple-400/50 transition-all cursor-pointer',
-                selectedStatus === 'catalogo' ? 'border-[#7C3AED] ring-2 ring-[#7C3AED]/20' : 'border-slate-200/80',
+                'bg-white p-4 rounded-xl shadow-sm border text-left flex items-center gap-3.5 hover:border-purple-400/50 transition-all cursor-pointer',
+                selectedStatus === 'catalogo' ? 'border-[#7C3AED] ring-2 ring-[#7C3AED]/20' : 'border-[#E2E8F0]',
               ]"
               @click="toggleStatusFilter('catalogo')"
             >
-              <div class="w-11 h-11 rounded-xl bg-[#EDE9FE] text-[#7C3AED] flex items-center justify-center shrink-0">
-                <span class="material-symbols-outlined text-[22px]">auto_stories</span>
+              <div class="w-11 h-11 rounded-lg bg-[#EDE9FE] text-[#7C3AED] flex items-center justify-center shrink-0 shadow-sm">
+                <span class="material-symbols-outlined text-[24px]">auto_stories</span>
               </div>
               <div class="flex flex-col min-w-0">
-                <span class="font-headline-md text-xl xl:text-2xl text-[#7C3AED] font-bold leading-tight tracking-tight whitespace-nowrap">
-                  {{ displayMetrics.catalogCount }}
+                <span class="font-headline-md !text-[26px] font-bold text-[#1E293B] leading-none">
+                  {{ displayMetrics.catalogCount.toLocaleString('es-MX') }}
                 </span>
-                <span class="font-label-md text-[11px] xl:text-xs font-semibold text-slate-500 uppercase tracking-wider mt-0.5 whitespace-nowrap">
-                  Catálogo
+                <span class="text-[11px] font-semibold text-[#64748B] uppercase tracking-wider mt-1">
+                  En Catálogo
                 </span>
               </div>
             </button>
           </div>
         </section>
 
-        <!-- Main Catalog Area: Full Width Grid -->
-        <section class="w-full px-4 sm:px-space-xl py-7">
-          <div class="max-w-[1600px] mx-auto flex flex-col gap-6">
-            <!-- Toolbar & Controls -->
-            <div class="bg-white p-4 rounded-xl shadow-[0_2px_12px_rgba(0,35,81,0.04)] border border-slate-100 flex flex-col md:flex-row items-center justify-between gap-space-md">
-              <div class="flex items-center gap-space-sm w-full md:w-auto">
-                <span
-                  :class="[
-                    'w-2.5 h-2.5 rounded-full shrink-0',
-                    isSearching ? 'bg-amber-500 ring-4 ring-amber-100' : 'bg-emerald-500 ring-4 ring-emerald-100',
-                  ]"
-                ></span>
-                <p class="font-body-md text-sm !text-slate-700 !max-w-none" aria-live="polite">
-                  <template v-if="isSearching">Buscando coincidencias...</template>
-                  <template v-else>
-                    Mostrando <span class="font-bold text-primary">{{ filteredBooks.length }}</span> obras registradas
-                  </template>
-                </p>
-              </div>
-
-              <div class="flex items-center flex-wrap gap-2.5 w-full md:w-auto justify-end">
-                <div class="flex items-center bg-slate-100 rounded-lg p-1 border border-slate-200">
-                  <button
-                    type="button"
-                    :class="[
-                      'p-1.5 rounded transition-colors',
-                      layoutMode === 'grid' ? 'bg-white text-primary shadow-sm' : 'text-slate-500 hover:text-slate-800',
-                    ]"
-                    title="Vista Cuadrícula"
-                    aria-label="Vista Cuadrícula"
-                    @click="layoutMode = 'grid'"
-                  >
-                    <span class="material-symbols-outlined text-lg leading-none">grid_view</span>
-                  </button>
-                  <button
-                    type="button"
-                    :class="[
-                      'p-1.5 rounded transition-colors',
-                      layoutMode === 'list' ? 'bg-white text-primary shadow-sm' : 'text-slate-500 hover:text-slate-800',
-                    ]"
-                    title="Vista Detallada"
-                    aria-label="Vista Detallada"
-                    @click="layoutMode = 'list'"
-                  >
-                    <span class="material-symbols-outlined text-lg leading-none">view_agenda</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- 3-Button Catalog Management Strip -->
+        <!-- Main Content & Catalog -->
+        <section class="w-full px-4 sm:px-8 py-5">
+          <div class="max-w-[1720px] mx-auto flex flex-col gap-5">
+            <!-- Action Bar: 3 Primary Buttons -->
             <div class="inventory-actions-grid w-full">
               <button
                 type="button"
-                class="h-12 px-5 bg-primary-container hover:bg-[#184580] text-white rounded-xl font-label-md text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] border border-white/10"
+                class="h-11 px-5 bg-[#1B396A] hover:bg-[#244B88] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]"
                 @click="openNewBookModal"
               >
-                <span class="material-symbols-outlined text-[20px] text-tecnm-gold-light">add_circle</span>
+                <span class="material-symbols-outlined text-[19px] text-[#C5A059]">add_circle</span>
                 <span>+ Registrar Nuevo Ejemplar</span>
               </button>
               <button
                 type="button"
-                class="h-12 px-5 bg-primary-container hover:bg-[#184580] text-white rounded-xl font-label-md text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] border border-white/10"
+                class="h-11 px-5 bg-[#1B396A] hover:bg-[#244B88] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]"
                 @click="openEstanteModal"
               >
-                <span class="material-symbols-outlined text-[20px] text-tecnm-gold-light">shelves</span>
+                <span class="material-symbols-outlined text-[19px] text-[#C5A059]">shelves</span>
                 <span>+ Registrar Estante</span>
               </button>
               <button
                 type="button"
-                class="h-12 px-5 bg-primary-container hover:bg-[#184580] text-white rounded-xl font-label-md text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] border border-white/10"
+                class="h-11 px-5 bg-[#1B396A] hover:bg-[#244B88] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]"
                 @click="openTemasModal"
               >
-                <span class="material-symbols-outlined text-[20px] text-tecnm-gold-light">label</span>
+                <span class="material-symbols-outlined text-[19px] text-[#C5A059]">label</span>
                 <span>+ Registrar Temas</span>
               </button>
             </div>
@@ -1820,30 +1763,30 @@ onBeforeUnmount(() => {
               <article
                 v-for="book in paginatedBooks"
                 :key="book.id"
-                class="book-card group relative bg-white rounded-2xl p-4 shadow-[0_4px_18px_rgba(0,35,81,0.06)] hover:shadow-[0_20px_35px_-8px_rgba(0,35,81,0.18)] border border-slate-200 hover:border-tecnm-gold/60 cursor-pointer flex flex-col justify-between overflow-visible transition-all duration-300"
+                class="book-card group relative bg-white rounded-xl p-4 shadow-sm hover:shadow-md border border-[#E2E8F0] hover:border-[#C5A059]/60 cursor-pointer flex flex-col justify-between transition-all"
                 @click="openFichaModal(book.id)"
               >
                 <div>
                   <div class="flex items-center justify-between mb-3">
                     <span
                       :class="[
-                        'px-2.5 py-0.5 rounded-full text-[11px] font-bold border flex items-center gap-1.5 shadow-sm',
+                        'px-2.5 py-0.5 rounded-full text-[11px] font-bold border flex items-center gap-1.5',
                         STATUS_META[book.status].statusClass,
                       ]"
                     >
                       <span :class="['w-1.5 h-1.5 rounded-full', STATUS_META[book.status].dotClass]"></span>
                       <span>{{ STATUS_META[book.status].cardLabel }}</span>
                     </span>
-                    <span class="font-citation-code text-[11px] font-bold text-primary bg-slate-100 px-2 py-0.5 rounded">
-                      {{ book.folio }}
+                    <span class="text-[11px] font-bold text-[#1B396A] bg-slate-100 px-2 py-0.5 rounded font-mono">
+                      #{{ book.folio }}
                     </span>
                   </div>
 
-                  <div class="flex gap-3.5 items-start">
+                  <div class="flex gap-3 items-start">
                     <div class="book-stage shrink-0">
                       <div
                         :class="[
-                          'book-cover-3d relative w-[90px] h-32 rounded-r-md rounded-l-[2px] shadow-[5px_7px_16px_rgba(0,25,60,0.35)] bg-gradient-to-br flex flex-col justify-between p-2 text-white border-l-4 border-y border-r border-white/20 overflow-hidden',
+                          'book-cover-3d relative w-[72px] h-[106px] rounded-r-md rounded-l-[2px] shadow-sm bg-gradient-to-br flex flex-col justify-between p-1.5 text-white border-l-4 border-y border-r border-white/20 overflow-hidden',
                           book.coverGradient,
                           book.coverBorderColor,
                           book.status === 'baja' ? 'opacity-90' : '',
@@ -1851,54 +1794,54 @@ onBeforeUnmount(() => {
                       >
                         <div class="book-spine-lighting absolute inset-0 pointer-events-none z-20"></div>
                         <div class="relative z-10 flex justify-between items-start">
-                          <span :class="['font-citation-code text-[7px] font-bold tracking-widest', book.coverTagColor]">
+                          <span :class="['text-[7px] font-bold tracking-widest font-mono', book.coverTagColor]">
                             ITSM
                           </span>
-                          <span :class="['material-symbols-outlined text-[11px]', book.coverTagColor]">
+                          <span :class="['material-symbols-outlined text-[10px]', book.coverTagColor]">
                             {{ book.coverIcon }}
                           </span>
                         </div>
                         <div class="relative z-10 my-auto text-center">
                           <p
                             :class="[
-                              'font-headline-sm text-[9px] leading-tight font-extrabold tracking-wider drop-shadow',
+                              'font-headline-sm text-[8.5px] leading-tight font-extrabold tracking-wider',
                               book.id === 2 ? '!text-white' : 'gold-foil-text',
                             ]"
                           >
                             {{ book.shortTitle }}
                           </p>
-                          <p :class="['font-label-sm text-[6.5px] tracking-tight mt-0.5', book.coverSubtitleColor]">
+                          <p :class="['text-[6px] tracking-tight mt-0.5 truncate', book.coverSubtitleColor]">
                             {{ book.coverSubtitle }}
                           </p>
-                          <div :class="['w-6 h-0.5 mx-auto mt-1 rounded-full', book.coverBarColor]"></div>
+                          <div :class="['w-5 h-0.5 mx-auto mt-0.5 rounded-full', book.coverBarColor]"></div>
                         </div>
-                        <div class="relative z-10 flex items-center justify-between text-[6.5px] text-white/80 border-t border-white/15 pt-1 font-citation-code">
-                          <span class="truncate max-w-[46px]">{{ book.coverAuthor }}</span>
+                        <div class="relative z-10 flex items-center justify-between text-[6px] text-white/80 border-t border-white/15 pt-0.5 font-mono">
+                          <span class="truncate max-w-[40px]">{{ book.coverAuthor }}</span>
                           <span>{{ book.coverEdition }}</span>
                         </div>
                       </div>
                     </div>
 
                     <div class="flex flex-col min-w-0 flex-1">
-                      <h3 class="font-headline-sm !text-[14px] leading-snug text-primary group-hover:text-[#184580] line-clamp-2 transition-colors font-bold">
+                      <h3 class="font-headline-sm !text-[13px] leading-snug text-[#1E293B] group-hover:text-[#1B396A] line-clamp-2 transition-colors font-semibold">
                         {{ book.title }}
                       </h3>
-                      <p class="font-body-md text-[11.5px] !text-slate-600 mt-0.5 line-clamp-1">
-                        <span class="font-semibold text-primary">Autor:</span> {{ book.author }}
+                      <p class="text-[11px] !text-[#64748B] mt-0.5 line-clamp-1">
+                        <span class="font-semibold text-[#1E293B]">Autor:</span> {{ book.author }}
                       </p>
-                      <p class="font-citation-code text-[10px] !text-slate-500 mt-1 line-clamp-1">
+                      <p class="text-[10px] !text-[#64748B] mt-1 line-clamp-1">
                         {{ book.note }}
                       </p>
                       <div class="mt-2 flex flex-wrap items-center gap-1">
                         <span
                           :class="[
-                            'font-citation-code text-[10px] font-semibold px-1.5 py-0.5 rounded border',
+                            'text-[10px] font-semibold px-1.5 py-0.5 rounded font-mono',
                             book.deweyBadgeClass,
                           ]"
                         >
                           Dewey: {{ book.dewey }}
                         </span>
-                        <span class="font-citation-code text-[10px] text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded">
+                        <span class="text-[10px] text-[#334155] bg-slate-100 px-1.5 py-0.5 rounded font-mono">
                           Cutter: {{ book.cutter }}
                         </span>
                       </div>
@@ -1906,21 +1849,21 @@ onBeforeUnmount(() => {
                   </div>
                 </div>
 
-                <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-slate-600">
-                  <div class="flex items-center gap-1 font-body-sm text-[11px] min-w-0">
+                <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[#64748B]">
+                  <div class="flex items-center gap-1 text-[11px] min-w-0">
                     <span
                       :class="[
                         'material-symbols-outlined text-[14px] shrink-0',
-                        book.status === 'baja' ? 'text-rose-600' : 'text-tecnm-gold',
+                        book.status === 'baja' ? 'text-rose-600' : 'text-[#C5A059]',
                       ]"
                     >
                       shelves
                     </span>
-                    <span class="font-semibold text-slate-700 truncate">Estante {{ book.shelf }}</span>
+                    <span class="font-medium text-[#1E293B] truncate">Estante {{ book.shelf }}</span>
                   </div>
                   <button
                     type="button"
-                    class="px-2.5 py-1 bg-primary/10 hover:bg-primary hover:text-white text-primary font-label-sm text-[11px] font-semibold rounded-lg transition-all flex items-center gap-1 shrink-0"
+                    class="px-2.5 py-0.5 rounded-md border border-[#CBD5E1] hover:border-[#1B396A] hover:bg-[#EBF3FF] text-[#1B396A] font-semibold text-[11px] transition-all flex items-center gap-1 shrink-0"
                     @click.stop="openFichaModal(book.id)"
                   >
                     <span>Ficha</span>

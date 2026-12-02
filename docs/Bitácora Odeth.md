@@ -43,6 +43,7 @@
 | **31** | 2026-11-30 | *pendiente* | Documentación | Creación de `docs/API_Reference.md` con documentación completa de los 5 módulos y 23 endpoints RESTful de `TecNM.Api` |
 | **32** | 2026-11-30 | *pendiente* | Back + Front + Docs | **Edición de visitas con auditoría (`PUT /api/attendance/visits/{id}`)**, columna **Género** en historial y **Modo Oscuro global** en todas las vistas |
 | **33** | 2026-12-01 | *pendiente* | Frontend | Rediseño del menú lateral en `MainLayout.vue` (**Panel**, **Inventario**, **Préstamos**, **Devolución**, **Asistencia** con indicador dorado `#C5A059`) conservando el logo TecNM y ruta `/returns` |
+| **34** | 2026-12-01 | *pendiente* | Frontend | Rediseño visual de **Inventario** (`InventoryView.vue`: hero banner, 6 tarjetas KPI, barra de 3 acciones y tarjetas 3D compactas) conservando conexión real a `/api/books` y sin alterar el menú |
 
 ---
 
@@ -839,6 +840,20 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - Se actualizó el menú lateral a los 5 módulos en orden: **Panel** (`/dashboard`), **Inventario** (`/inventory`), **Préstamos** (`/circulation`), **Devolución** (`/returns`) y **Asistencia** (`/attendance`), con el estilo del diseño de referencia (barra indicadora e ícono activo en dorado `#C5A059` sobre `#1b396a`).
 - **`frontend/src/modules/circulation/views/ReturnsView.vue` y `frontend/src/app/router/index.ts`:**
   - Se agregó la vista base y ruta `/returns` para **Devolución** lista para recibir el diseño definitivo.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
+---
+
+## Entrada 34 — Rediseño visual del módulo **Inventario** (`InventoryView.vue`)
+
+**Fecha:** 2026-12-01  
+**Alcance:** Frontend (`frontend/src/modules/inventory/views/InventoryView.vue`).
+
+### Qué se modificó
+- **`InventoryView.vue`:** se actualizó la vista conservando intacto el menú lateral (`MainLayout.vue`) y toda la integración real con PostgreSQL (`/api/books`, `/api/books/metrics`, estantes, temas, altas, edición, cambio de estado y baja):
+  - **Hero Banner:** gradiente institucional (`#1B396A` → `#0F2548`) con subtítulo *"Módulo de Bibliotecarios"*, título *"Biblioteca Tec Monclova"* y barra de búsqueda en tiempo real.
+  - **6 KPI Metric Cards:** *Total Ejemplares*, *Disponibles*, *Prestados*, *En Reparación*, *En Baja* y *En Catálogo* con sus colores e íconos institucionales y filtro interactivo por estado.
+  - **Barra de 3 acciones** (`+ Registrar Nuevo Ejemplar`, `+ Registrar Estante`, `+ Registrar Temas`), **cuadrícula de 4 columnas** con portadas 3D compactas (`72×106px`) y paginación funcional.
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
 
