@@ -112,23 +112,33 @@ const genderDistribution = computed(() => {
   }
 })
 
-const careerPalette = ['#1B396A', '#2B5EA7', '#C5A059', '#60A5FA', '#D4B06A', '#475569', '#10B981']
+const careerPalette = [
+  '#1B396A', // Azul Marino TecNM
+  '#C5A059', // Dorado TecNM
+  '#3B82F6', // Cerulean (Info)
+  '#15803D', // Deep Forest Green (Success)
+  '#8B5CF6', // Royal Iris Violet (Especial)
+  '#D97706', // Rich Goldenrod (Warning)
+  '#DC2626', // Vivid Ruby Red (Danger)
+]
 
 const careerSegments = computed(() => {
   const list = snapshot.value.careers
   if (list.length === 0) return []
   const totalPct = list.reduce((sum, c) => sum + c.percent, 0) || 100
+  const gapPx = list.length > 1 ? 2.5 : 0
   let cumulative = 0
 
   return list.map((career, idx) => {
     const ratio = career.percent / totalPct
-    const arc = Number((DONUT_CIRCUMFERENCE * ratio).toFixed(1))
+    const rawArc = DONUT_CIRCUMFERENCE * ratio
+    const visibleArc = Number(Math.max(1, rawArc - gapPx).toFixed(1))
     const offset = -Number(cumulative.toFixed(1))
-    cumulative += arc
+    cumulative += rawArc
     return {
       ...career,
-      color: career.color || careerPalette[idx % careerPalette.length],
-      dashArray: `${arc} ${Math.max(0, DONUT_CIRCUMFERENCE - arc).toFixed(1)}`,
+      color: careerPalette[idx % careerPalette.length],
+      dashArray: `${visibleArc} ${Math.max(0, DONUT_CIRCUMFERENCE - visibleArc).toFixed(1)}`,
       dashOffset: offset,
     }
   })
@@ -509,7 +519,7 @@ function exportReport() {
             <div v-else class="flex flex-col sm:flex-row items-center justify-center gap-6 py-2">
               <div class="relative w-44 h-44 flex items-center justify-center shrink-0">
                 <svg class="w-full h-full -rotate-90" viewBox="0 0 140 140">
-                  <circle cx="70" cy="70" fill="transparent" r="52" stroke="#E2E8F0" stroke-width="18"></circle>
+                  <circle cx="70" cy="70" fill="transparent" r="52" stroke="#FFFFFF" stroke-width="20"></circle>
                   <circle
                     v-for="seg in careerSegments"
                     :key="seg.name"
@@ -522,6 +532,8 @@ function exportReport() {
                     :stroke-dashoffset="seg.dashOffset"
                     stroke-width="18"
                   ></circle>
+                  <circle cx="70" cy="70" fill="transparent" r="61.5" stroke="#E2E8F0" stroke-width="1"></circle>
+                  <circle cx="70" cy="70" fill="transparent" r="42.5" stroke="#E2E8F0" stroke-width="1"></circle>
                 </svg>
                 <div class="absolute flex flex-col items-center justify-center">
                   <span class="font-headline-md !text-2xl font-extrabold text-[#1E293B] leading-none">100%</span>
