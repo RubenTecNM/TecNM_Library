@@ -18,28 +18,34 @@ useTheme()
 
 const navItems: NavItem[] = [
   {
+    label: 'Panel',
+    icon: 'grid_view',
+    to: '/dashboard',
+    routeName: 'dashboard',
+  },
+  {
     label: 'Inventario',
     icon: 'shelves',
     to: '/inventory',
     routeName: 'inventory',
   },
   {
-    label: 'Circulación y Préstamos',
+    label: 'Préstamos',
     icon: 'sync_alt',
     to: '/circulation',
     routeName: 'circulation',
   },
   {
-    label: 'Registro de Asistencia',
-    icon: 'checklist',
-    to: '/attendance',
-    routeName: 'attendance',
+    label: 'Devolución',
+    icon: 'assignment_return',
+    to: '/returns',
+    routeName: 'returns',
   },
   {
-    label: 'Dashboard',
-    icon: 'dashboard',
-    to: '/dashboard',
-    routeName: 'dashboard',
+    label: 'Asistencia',
+    icon: 'person_check',
+    to: '/attendance',
+    routeName: 'attendance',
   },
 ]
 
@@ -110,12 +116,12 @@ onBeforeUnmount(() => {
     <!-- Menú de navegación lateral persistente -->
     <aside
       :class="[
-        'fixed left-0 top-0 bottom-0 w-72 bg-primary text-on-primary z-50 flex flex-col justify-between p-space-lg shadow-[0_1px_8px_rgba(0,0,0,0.06)] transition-transform duration-200',
+        'fixed left-0 top-0 bottom-0 w-72 bg-[#0c1f3f] dark:bg-[#060e1d] text-white z-50 flex flex-col justify-between p-6 shadow-2xl border-r border-white/10 transition-transform duration-200',
         mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
       ]"
     >
       <div class="flex flex-col gap-space-lg">
-        <div class="flex items-center justify-center gap-3 pb-space-md border-b border-on-primary/10">
+        <div class="flex items-center justify-center gap-3 pb-space-md border-b border-white/10">
           <img
             :src="tecnmIsologo"
             alt="Tecnológico Nacional de México"
@@ -130,27 +136,39 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="px-space-xs">
-          <span class="font-label-sm text-label-sm text-primary-fixed-dim uppercase tracking-widest font-semibold">
+        <div class="px-2">
+          <span class="text-[11px] font-bold text-[#8ba2c8] uppercase tracking-widest">
             Módulos de Gestión
           </span>
         </div>
 
-        <nav class="flex flex-col gap-space-xs" aria-label="Módulos de Gestión">
+        <nav class="flex flex-col gap-1.5" aria-label="Módulos de Gestión">
           <template v-for="item in navItems" :key="item.label">
             <RouterLink
               v-if="item.to"
               :to="item.to"
               :aria-current="isActive(item) ? 'page' : undefined"
               :class="[
-                'flex items-center gap-space-md px-space-md py-space-sm rounded-lg transition-colors font-label-lg text-label-lg',
+                'group flex items-center gap-3.5 px-4 py-3 rounded-xl transition-all text-sm relative overflow-hidden',
                 isActive(item)
-                  ? 'bg-primary-container text-on-primary font-semibold shadow-sm'
-                  : 'text-on-primary-container hover:bg-primary-container hover:text-on-primary',
+                  ? 'bg-[#1b396a] text-white font-semibold shadow-md shadow-black/20'
+                  : 'text-[#8ba2c8] font-medium hover:text-white hover:bg-white/5',
               ]"
               @click="closeMobileMenu"
             >
-              <span class="material-symbols-outlined text-[20px]">{{ item.icon }}</span>
+              <span
+                v-if="isActive(item)"
+                class="absolute left-0 top-1.5 bottom-1.5 w-1 bg-[#C5A059] rounded-r-full shadow-sm"
+                aria-hidden="true"
+              />
+              <span
+                :class="[
+                  'material-symbols-outlined text-[20px] transition-colors',
+                  isActive(item) ? 'text-[#C5A059]' : 'text-[#8ba2c8] group-hover:text-white',
+                ]"
+              >
+                {{ item.icon }}
+              </span>
               <span>{{ item.label }}</span>
             </RouterLink>
             <a

@@ -42,6 +42,7 @@
 | **30** | 2026-11-29 | *pendiente* | Documentación | Renovación completa de `README.md` (badges, módulos, stack, diagramas Mermaid de arquitectura y E-R, endpoints, instalación Docker y estructura real) |
 | **31** | 2026-11-30 | *pendiente* | Documentación | Creación de `docs/API_Reference.md` con documentación completa de los 5 módulos y 23 endpoints RESTful de `TecNM.Api` |
 | **32** | 2026-11-30 | *pendiente* | Back + Front + Docs | **Edición de visitas con auditoría (`PUT /api/attendance/visits/{id}`)**, columna **Género** en historial y **Modo Oscuro global** en todas las vistas |
+| **33** | 2026-12-01 | *pendiente* | Frontend | Rediseño del menú lateral en `MainLayout.vue` (**Panel**, **Inventario**, **Préstamos**, **Devolución**, **Asistencia** con indicador dorado `#C5A059`) conservando el logo TecNM y ruta `/returns` |
 
 ---
 
@@ -824,6 +825,21 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - Se creó el componente reutilizable `ThemeToggleButton.vue` colocado en `MainLayout.vue` (sidebar y barra móvil) y en los encabezados de `AttendanceView.vue` y `DashboardView.vue`, con paleta oscura global en `global.css` cubriendo todas las vistas (`Dashboard`, `Inventario`, `Circulación` y `Asistencias`).
 - **Documentación:** se actualizó `docs/API_Reference.md` con `PUT /api/attendance/visits/{id}` (24 endpoints totales).
 - **Verificación:** `dotnet build` y `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
+---
+
+## Entrada 33 — Actualización del menú lateral de navegación (`MainLayout.vue`)
+
+**Fecha:** 2026-12-01  
+**Alcance:** Frontend (`MainLayout.vue`, `router/index.ts`, `ReturnsView.vue`).
+
+### Qué se creó y modificó
+- **`frontend/src/app/layouts/MainLayout.vue`:**
+  - Se conservó intacto el encabezado superior izquierdo con el isologo y texto institucional **TECNOLÓGICO NACIONAL DE MÉXICO**.
+  - Se actualizó el menú lateral a los 5 módulos en orden: **Panel** (`/dashboard`), **Inventario** (`/inventory`), **Préstamos** (`/circulation`), **Devolución** (`/returns`) y **Asistencia** (`/attendance`), con el estilo del diseño de referencia (barra indicadora e ícono activo en dorado `#C5A059` sobre `#1b396a`).
+- **`frontend/src/modules/circulation/views/ReturnsView.vue` y `frontend/src/app/router/index.ts`:**
+  - Se agregó la vista base y ruta `/returns` para **Devolución** lista para recibir el diseño definitivo.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
 
 

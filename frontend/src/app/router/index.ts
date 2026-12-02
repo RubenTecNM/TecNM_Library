@@ -18,6 +18,12 @@ const router = createRouter({
         },
         ...inventoryRoutes,
         ...circulationRoutes,
+        {
+          path: 'returns',
+          name: 'returns',
+          component: () => import('../../modules/circulation/views/ReturnsView.vue'),
+          meta: { title: 'Devolución' },
+        },
         ...attendanceRoutes,
         ...dashboardRoutes,
       ],
