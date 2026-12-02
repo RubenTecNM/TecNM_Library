@@ -120,11 +120,11 @@ const borrowerActiveLoans = ref(0)
 const borrowerReadonly = ref(false)
 
 // Book & loan dates form state
-const bookFolio = ref('')
-const bookTitle = ref('')
-const bookIsbn = ref('')
-const bookDewey = ref('')
-const bookCutter = ref('')
+const bookFolio = ref('#4075')
+const bookTitle = ref('C++ Como Programar (9na Edición)')
+const bookIsbn = ref('978-607-481-890-1')
+const bookDewey = ref('005.133')
+const bookCutter = ref('D324e')
 const loanStartDate = ref(toIsoDate(new Date()))
 const loanEndDate = computed(() => addDaysIso(loanStartDate.value, 3))
 const generatedLoanFolio = ref(generateLoanFolio(90))
@@ -589,11 +589,6 @@ function printReceiptTicket() {
 
 const filteredLoans = computed(() =>
   loans.value.filter((loan) => {
-    if (activeTab.value === 'activos' && loan.state === 'devuelto') return false
-    if (activeTab.value === 'proximos' && !loan.isDueToday) return false
-    if (activeTab.value === 'vencidos' && !loan.isOverdue) return false
-    if (activeTab.value === 'historial' && loan.state !== 'devuelto') return false
-
     if (selectedCareer.value !== 'all') {
       const selectedLabel = CAREER_OPTIONS.find((c) => c.key === selectedCareer.value)?.label ?? selectedCareer.value
       const matchesKey = loan.careerKey === selectedCareer.value
@@ -660,44 +655,24 @@ onBeforeUnmount(() => {
     <InstitutionalHeader />
 
     <main class="w-full flex-1 bg-background pb-12">
-      <div class="max-w-[1440px] mx-auto px-4 sm:px-8 pt-6 flex flex-col gap-6">
+      <div class="flex flex-col w-full">
         <!-- Sección 1: Registrar Préstamo -->
-        <section class="bg-surface-container-lowest rounded-xl shadow-sm border border-slate-200 overflow-hidden transition-colors duration-200">
+        <section class="bg-surface-container-lowest rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-6 mx-4 sm:mx-8 mt-6 transition-colors duration-200">
           <!-- Header del Formulario Integrado -->
           <div class="px-6 py-4 bg-primary text-on-primary flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1B396A]/40">
             <div class="flex items-center gap-3">
               <div class="w-10 h-10 rounded-lg bg-tecnm-gold flex items-center justify-center text-[#0F2548] shadow shrink-0">
                 <span class="material-symbols-outlined text-2xl">local_library</span>
               </div>
-              <h2 class="font-headline-sm !text-base font-bold text-white flex items-center gap-2">
-                Registrar Préstamo
-              </h2>
+              <div>
+                <h2 class="font-headline-sm !text-base font-bold text-white flex items-center gap-2">
+                  Registrar Préstamo
+                </h2>
+              </div>
             </div>
 
             <!-- Pestañas de Filtro Rápido de la Bitácora Integradas -->
-            <div class="flex items-center gap-1 bg-[#1B396A]/60 p-1 rounded-lg self-start sm:self-auto overflow-x-auto max-w-full border border-white/10" role="tablist">
-              <button
-                v-for="tab in [
-                  { id: 'activos', label: 'Activos' },
-                  { id: 'proximos', label: 'Entrega Hoy' },
-                  { id: 'vencidos', label: 'Vencidos' },
-                  { id: 'historial', label: 'Historial' },
-                ]"
-                :key="tab.id"
-                type="button"
-                role="tab"
-                :aria-selected="activeTab === tab.id"
-                :class="[
-                  'px-3 py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap cursor-pointer',
-                  activeTab === tab.id
-                    ? 'bg-tecnm-gold text-[#0F2548] shadow-xs'
-                    : 'text-slate-200 hover:bg-white/10 hover:text-white',
-                ]"
-                @click="activeTab = tab.id as LoanTab"
-              >
-                {{ tab.label }}
-              </button>
-            </div>
+            <div class="flex items-center gap-1 bg-[#1B396A]/60 p-1 rounded-lg self-start sm:self-auto overflow-x-auto max-w-full border border-white/10"></div>
           </div>
 
           <!-- Formulario Integrado Fijo -->
@@ -1106,7 +1081,7 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- Sección 2: Bitácora de Circulación -->
-        <section class="bg-surface-container-lowest rounded-xl shadow-sm border border-slate-200 overflow-hidden transition-colors duration-200">
+        <section class="bg-surface-container-lowest rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-6 mx-4 sm:mx-8 mt-6 transition-colors duration-200">
           <div class="p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-surface-container-high">
             <h2 class="font-headline-sm !text-base font-bold text-primary flex items-center gap-2">
               Bitácora de Circulación
