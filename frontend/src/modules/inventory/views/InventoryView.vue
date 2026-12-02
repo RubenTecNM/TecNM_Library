@@ -502,6 +502,9 @@ const feedbackMessage = ref('')
 
 const estanteCodigo = ref('')
 const estanteError = ref('')
+const regEstanteSelect = ref('')
+const regColumnaSelect = ref('')
+const regNivelSelect = ref('')
 const temaNombre = ref('')
 const temaError = ref('')
 const statusError = ref('')
@@ -649,15 +652,38 @@ function folioAlreadyExists(folioCandidate: string, excludeBookId?: number): boo
 
 const createEmptyNewBookForm = (suggestedFolio?: string) => ({
   folio: suggestedFolio ?? computeNextLocalConsecutiveFolio(),
+  isbn: '',
   title: '',
   author: '',
+  estantePart: '',
+  columnaPart: '',
+  nivelPart: '',
   shelf: '1.1.1',
   dewey: '',
   cutter: '',
-  topic: availableTopics.value[0] || 'Ingeniería de Software',
+  topic: '',
   note: '',
   status: 'disponible' as BookStatusKey,
 })
+
+const FREQUENT_TOPIC_CHIPS = ['Matemáticas', 'Programación', 'Física', 'Química', 'Siderurgia']
+
+const filteredTopicChips = computed(() => {
+  const pool = Array.from(new Set([...FREQUENT_TOPIC_CHIPS, ...availableTopics.value]))
+  const term = normalizeOfflineText(newBookForm.value.topic)
+  if (!term) {
+    return FREQUENT_TOPIC_CHIPS
+  }
+  return pool.filter((t) => normalizeOfflineText(t).includes(term)).slice(0, 8)
+})
+
+function toggleTopicChip(tema: string) {
+  if (newBookForm.value.topic === tema) {
+    newBookForm.value.topic = ''
+  } else {
+    newBookForm.value.topic = tema
+  }
+}
 
 const newBookForm = ref(createEmptyNewBookForm())
 
@@ -1222,10 +1248,19 @@ async function saveNewBook(keepOpen = false) {
 
     const dewey = newBookForm.value.dewey.trim() || 'QA303.2'
     const cutter = newBookForm.value.cutter.trim() || '.S74 2025'
-    const shelf = newBookForm.value.shelf.trim() || '1.1.1'
+    const composedShelf =
+      newBookForm.value.estantePart && newBookForm.value.columnaPart && newBookForm.value.nivelPart
+        ? `${newBookForm.value.estantePart}.${newBookForm.value.columnaPart}.${newBookForm.value.nivelPart}`
+        : newBookForm.value.shelf.trim()
+    const shelf = composedShelf || '1.1.1'
     const selectedTopic = newBookForm.value.topic.trim() || availableTopics.value[0] || 'Ingeniería de Software'
     const parsedTopics = selectedTopic ? [selectedTopic] : []
-    const note = newBookForm.value.note.trim() || 'Nuevo ingreso • Acervo TecNM Monclova'
+    const isbnText = newBookForm.value.isbn.trim()
+    const rawNote = newBookForm.value.note.trim()
+    const note =
+      rawNote && isbnText
+        ? `${rawNote} • ISBN: ${isbnText}`
+        : rawNote || (isbnText ? `ISBN: ${isbnText}` : 'Nuevo ingreso • Acervo TecNM Monclova')
     const availability = availabilityByStatus(status)
     const style = DEFAULT_COVER_STYLES[books.value.length % DEFAULT_COVER_STYLES.length]
 
@@ -1300,6 +1335,9 @@ async function saveNewBook(keepOpen = false) {
 function openEstanteModal() {
   estanteError.value = ''
   estanteCodigo.value = ''
+  regEstanteSelect.value = ''
+  regColumnaSelect.value = ''
+  regNivelSelect.value = ''
   showEstanteModal.value = true
 }
 
@@ -1311,26 +1349,15 @@ function closeEstanteModal() {
 async function saveNewEstante() {
   if (isSubmitting.value) return
   estanteError.value = ''
-  const codigo = cleanShelfCode(estanteCodigo.value)
-  if (!codigo) return
 
-  const coords = parseShelfCoordinates(codigo)
-  if (!coords || coords[0] < 1) {
-    estanteError.value = 'El código debe tener formato numérico Estante.Columna.Repisa (ej. 1.1.1, 8.3.5, 9.1.1).'
-    return
-  }
-  if (coords[1] < 1 || coords[1] > 3) {
-    estanteError.value = `La columna "${coords[1]}" no es válida: cada estante tiene 3 columnas (1 a 3).`
-    return
-  }
-  if (coords[2] < 1 || coords[2] > 5) {
-    estanteError.value = `La repisa "${coords[2]}" no es válida: cada columna tiene 5 repisas (1 a 5).`
+  if (!regEstanteSelect.value || !regColumnaSelect.value || !regNivelSelect.value) {
+    estanteError.value = 'Selecciona Estante, Columna y Estantería / Nivel antes de guardar.'
     return
   }
 
-  const normalizedCode = `${coords[0]}.${coords[1]}.${coords[2]}`
+  const normalizedCode = `${regEstanteSelect.value}.${regColumnaSelect.value}.${regNivelSelect.value}`
   if (availableShelves.value.some((s) => cleanShelfCode(s) === normalizedCode)) {
-    estanteError.value = `El estante "${normalizedCode}" ya existe en el catálogo. Siguiente consecutivo sugerido: ${nextConsecutiveShelfCode.value}.`
+    estanteError.value = `El estante "${normalizedCode}" ya existe en el catálogo.`
     return
   }
 
@@ -2496,84 +2523,60 @@ onBeforeUnmount(() => {
           aria-labelledby="nuevoEjemplarTitle"
           @click.self="closeNewBookModal"
         >
-          <div class="bg-white max-w-3xl w-full rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden max-h-[92vh]">
-            <div class="bg-[#002351] text-white px-6 py-4 flex items-center justify-between border-b border-[#C5A059]/40">
-              <div class="flex items-center gap-2.5">
-                <span class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-tecnm-gold">
-                  <span class="material-symbols-outlined text-lg">library_add</span>
-                </span>
+          <div class="bg-white max-w-2xl w-full rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div class="bg-[#0F2548] text-white px-6 py-4 flex items-center justify-between border-b border-[#C5A059]/30">
+              <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center text-[#C5A059] shadow-inner">
+                  <span class="material-symbols-outlined text-xl">library_add</span>
+                </div>
                 <div>
-                  <h3 id="nuevoEjemplarTitle" class="font-headline-sm !text-sm font-bold tracking-wide text-white">
+                  <h3 id="nuevoEjemplarTitle" class="font-headline-sm !text-base font-bold tracking-wide text-white">
                     Registrar Nuevo Ejemplar
                   </h3>
-                  <p class="font-label-sm text-[11px] !text-[#acc7ff]">
-                    Sistema Integral de Gestión Bibliotecaria • TecNM Campus Monclova
-                  </p>
                 </div>
               </div>
               <button
                 type="button"
-                class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+                class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors text-sm font-bold"
                 title="Cerrar"
                 aria-label="Cerrar"
                 @click="closeNewBookModal"
               >
-                <span class="material-symbols-outlined text-lg">close</span>
+                ✕
               </button>
-            </div>
-
-            <div class="bg-gradient-to-r from-slate-50 via-blue-50/40 to-slate-50 border-b border-slate-200 px-6 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div class="flex items-center gap-3">
-                <div class="w-12 h-16 rounded-r bg-primary text-white p-1.5 flex flex-col justify-between shadow-sm border-l-2 border-l-[#C5A059] shrink-0 text-center">
-                  <span class="font-citation-code text-[6.5px] font-bold text-tecnm-gold">ITSM</span>
-                  <span class="material-symbols-outlined text-[14px] text-white/80 mx-auto">auto_stories</span>
-                  <span class="text-[6px] text-[#c7d9fb] font-citation-code">2025</span>
-                </div>
-                <div class="flex flex-col">
-                  <div class="flex items-center gap-1.5">
-                    <span class="px-2 py-0.5 rounded text-[10.5px] font-bold bg-primary text-white font-citation-code">
-                      Folio Asignado: {{ newBookForm.folio }}
-                    </span>
-                    <span class="px-2 py-0.5 rounded text-[10.5px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                      Nuevo Ingreso
-                    </span>
-                  </div>
-                  <p class="text-xs !text-slate-600 mt-1 font-medium">
-                    Etiqueta Topográfica Dewey:
-                    <span class="font-citation-code font-bold text-primary">{{ newBookForm.dewey || '—' }}</span> •
-                    Cutter:
-                    <span class="font-citation-code font-bold text-slate-800">{{ newBookForm.cutter || '—' }}</span> •
-                    Estante:
-                    <span class="font-citation-code font-bold text-primary">{{ newBookForm.shelf || '—' }}</span>
-                  </p>
-                </div>
-              </div>
-              <span class="text-[11px] text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200 shrink-0 font-medium">
-                Asignación automática de inventario
-              </span>
             </div>
 
             <form class="p-6 overflow-y-auto flex flex-col gap-4 text-xs" @submit.prevent="saveNewBook(false)">
               <div class="inv-grid-3">
                 <div>
-                  <label class="block font-bold text-slate-700 mb-1" for="newFolio">Folio / No. Inventario:</label>
+                  <label class="block font-bold text-[#1E293B] mb-1" for="newFolio">Folio / No. Inventario:</label>
                   <input
                     id="newFolio"
                     v-model="newBookForm.folio"
-                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-slate-100 text-slate-600 !rounded-lg border border-slate-200 font-citation-code font-bold cursor-not-allowed !text-xs"
+                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-slate-100 text-[#1E293B] !rounded-lg border border-[#E2E8F0] font-mono font-bold cursor-not-allowed !text-xs"
                     readonly
                     type="text"
                   />
                 </div>
-                <div class="sm:col-span-2">
-                  <label class="block font-bold text-slate-700 mb-1" for="newTitle">
+                <div>
+                  <label class="block font-bold text-[#1E293B] mb-1" for="nuevoIsbnInput">ISBN (10 o 13):</label>
+                  <input
+                    id="nuevoIsbnInput"
+                    v-model="newBookForm.isbn"
+                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-mono focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
+                    placeholder="Ej. 978-607-481-890-1"
+                    type="text"
+                  />
+                </div>
+                <div>
+                  <label class="block font-bold text-[#1E293B] mb-1" for="newTitle">
                     Título de la Obra: <span class="text-rose-600">*</span>
                   </label>
                   <input
                     id="newTitle"
                     v-model="newBookForm.title"
-                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                    placeholder="Ej. Cálculo de una Variable y Trascendentes Tempranas"
+                    class="inventory-input w-full !h-10 !min-h-0 !px-3.5 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
+                    placeholder="Ej. Redes de Computadoras"
                     required
                     type="text"
                   />
@@ -2581,131 +2584,200 @@ onBeforeUnmount(() => {
               </div>
 
               <div>
-                <label class="block font-bold text-slate-700 mb-1" for="newAuthor">
+                <label class="block font-bold text-[#1E293B] mb-1" for="newAuthor">
                   Autor(es): <span class="text-rose-600">*</span>
                 </label>
                 <input
                   id="newAuthor"
                   v-model="newBookForm.author"
-                  class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                  placeholder="Ej. James Stewart, Daniel K. Clegg, Saleem Watson"
+                  class="inventory-input w-full !h-10 !min-h-0 !px-3.5 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
+                  placeholder="Ej. Andrew S. Tanenbaum, David J. Wetherall"
                   required
                   type="text"
                 />
               </div>
 
-              <div class="inv-grid-3">
-                <div>
-                  <label class="block font-bold text-slate-700 mb-1" for="newShelf">
-                    Estante Físico: <span class="text-rose-600">*</span>
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block font-bold text-[#1E293B] text-xs" for="nuevoTemaInput">
+                    Tema / Especialidad: <span class="text-rose-600">*</span>
                   </label>
-                  <select
-                    id="newShelf"
-                    v-model="newBookForm.shelf"
-                    class="inventory-select w-full !h-10 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-bold focus:ring-2 focus:ring-primary focus:border-primary !text-xs cursor-pointer"
-                    required
-                  >
-                    <option v-for="shelfOption in availableShelves" :key="shelfOption" :value="shelfOption">
-                      Estante {{ shelfOption }}
-                    </option>
-                  </select>
+                  <span class="text-[10.5px] text-[#64748B]">Seleccione una sugerencia o escriba</span>
                 </div>
-                <div>
-                  <label class="block font-bold text-slate-700 mb-1" for="newDewey">
-                    Clasificación Dewey (CDD): <span class="text-rose-600">*</span>
-                  </label>
+                <div class="relative">
+                  <span class="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-lg pointer-events-none">label</span>
                   <input
-                    id="newDewey"
-                    v-model="newBookForm.dewey"
-                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-bold focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                    placeholder="Ej. QA303.2, TK454, TJ265"
+                    id="nuevoTemaInput"
+                    v-model="newBookForm.topic"
+                    class="inventory-input w-full !h-10 !min-h-0 !pl-9 !pr-3.5 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400 transition-all"
+                    placeholder="Escriba un tema... Ej. Matemáticas, Software, etc."
                     required
                     type="text"
                   />
                 </div>
-                <div>
-                  <label class="block font-bold text-slate-700 mb-1" for="newCutter">
-                    Clave Cutter-Sanborn: <span class="text-rose-600">*</span>
-                  </label>
-                  <input
-                    id="newCutter"
-                    v-model="newBookForm.cutter"
-                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-bold focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                    placeholder="Ej. .S74 2023, .H39"
-                    required
-                    type="text"
-                  />
+                <div class="mt-2">
+                  <span class="text-[10px] uppercase font-bold text-[#64748B] tracking-wider block mb-1.5">
+                    Sugerencias predictivas frecuentes:
+                  </span>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="chip in filteredTopicChips"
+                      :key="chip"
+                      type="button"
+                      :class="[
+                        'px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all border active:scale-[0.98] cursor-pointer flex items-center gap-1',
+                        newBookForm.topic === chip
+                          ? 'border-[#1B396A] bg-[#1B396A] text-white shadow-sm'
+                          : 'border-slate-200 bg-slate-100 text-[#1E293B] hover:bg-slate-200',
+                      ]"
+                      @click="toggleTopicChip(chip)"
+                    >
+                      <span v-if="newBookForm.topic === chip">✓</span>
+                      <span>{{ chip }}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div class="inv-grid-2">
-                <div>
-                  <label class="block font-bold text-slate-700 mb-1" for="newTopic">
-                    Tema / Especialidad de la Obra: <span class="text-rose-600">*</span>
-                  </label>
-                  <select
-                    id="newTopic"
-                    v-model="newBookForm.topic"
-                    class="inventory-select w-full !h-10 !min-h-0 !pl-3.5 !pr-10 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-semibold focus:ring-2 focus:ring-primary focus:border-primary !text-xs cursor-pointer"
-                    required
-                  >
-                    <option v-for="topicOption in availableTopics" :key="topicOption" :value="topicOption">
-                      {{ topicOption }}
-                    </option>
-                  </select>
+              <div class="flex flex-col gap-3">
+                <div class="inv-grid-3">
+                  <div>
+                    <label class="block font-bold text-[#1E293B] mb-1" for="nuevoEstanteSelect">
+                      Estante: <span class="text-rose-600">*</span>
+                    </label>
+                    <div class="relative">
+                      <select
+                        id="nuevoEstanteSelect"
+                        v-model="newBookForm.estantePart"
+                        class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
+                        required
+                      >
+                        <option value="" disabled>Seleccionar estante...</option>
+                        <option v-for="n in 9" :key="n" :value="String(n)">Estante {{ n }}</option>
+                      </select>
+                      <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
+                        <span class="material-symbols-outlined text-base">expand_more</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block font-bold text-[#1E293B] mb-1" for="nuevoColumnaSelect">
+                      Columna: <span class="text-rose-600">*</span>
+                    </label>
+                    <div class="relative">
+                      <select
+                        id="nuevoColumnaSelect"
+                        v-model="newBookForm.columnaPart"
+                        class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
+                        required
+                      >
+                        <option value="" disabled>Seleccionar columna...</option>
+                        <option value="1">Columna 1</option>
+                        <option value="2">Columna 2</option>
+                        <option value="3">Columna 3</option>
+                        <option value="4">Columna 4</option>
+                        <option value="A">Columna A</option>
+                        <option value="B">Columna B</option>
+                      </select>
+                      <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
+                        <span class="material-symbols-outlined text-base">expand_more</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block font-bold text-[#1E293B] mb-1" for="nuevoNivelSelect">
+                      Estantería / Nivel: <span class="text-rose-600">*</span>
+                    </label>
+                    <div class="relative">
+                      <select
+                        id="nuevoNivelSelect"
+                        v-model="newBookForm.nivelPart"
+                        class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
+                        required
+                      >
+                        <option value="" disabled>Seleccionar nivel...</option>
+                        <option v-for="n in 5" :key="n" :value="String(n)">Nivel / Balda {{ n }}</option>
+                      </select>
+                      <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
+                        <span class="material-symbols-outlined text-base">expand_more</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label class="block font-bold text-slate-700 mb-1" for="newNote">
-                    Nota (Volumen, Edición y Detalles):
-                  </label>
-                  <input
-                    id="newNote"
-                    v-model="newBookForm.note"
-                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                    placeholder="Ej. 9na Edición • Volumen 1 • McGraw-Hill"
-                    type="text"
-                  />
+
+                <div class="inv-grid-2">
+                  <div>
+                    <label class="block font-bold text-[#1E293B] mb-1" for="newDewey">
+                      Clasificación Dewey: <span class="text-rose-600">*</span>
+                    </label>
+                    <input
+                      id="newDewey"
+                      v-model="newBookForm.dewey"
+                      class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-mono font-bold focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
+                      placeholder="Ej. TK5105.5"
+                      required
+                      type="text"
+                    />
+                  </div>
+                  <div>
+                    <label class="block font-bold text-[#1E293B] mb-1" for="newCutter">
+                      Clave Cutter: <span class="text-rose-600">*</span>
+                    </label>
+                    <input
+                      id="newCutter"
+                      v-model="newBookForm.cutter"
+                      class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-mono font-bold focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
+                      placeholder="Ej. .T36 2024"
+                      required
+                      type="text"
+                    />
+                  </div>
                 </div>
               </div>
 
               <div>
-                <span class="block font-bold text-slate-700 mb-1.5">Estatus Inicial del Ejemplar:</span>
+                <label class="block font-bold text-[#1E293B] mb-1" for="newNote">
+                  Nota (Volumen, Edición y Editorial):
+                </label>
+                <input
+                  id="newNote"
+                  v-model="newBookForm.note"
+                  class="inventory-input w-full !h-10 !min-h-0 !px-3.5 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
+                  placeholder="Ej. 5ta Edición • Pearson Educación"
+                  type="text"
+                />
+              </div>
+
+              <div>
+                <span class="block font-bold text-[#1E293B] mb-1.5">Estatus Inicial:</span>
                 <div class="inv-grid-2">
-                  <label class="flex items-center gap-2 p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/60 cursor-pointer hover:bg-emerald-100/50 transition-colors">
-                    <input v-model="newBookForm.status" class="text-primary focus:ring-primary" name="nuevo_status" type="radio" value="disponible" />
-                    <span class="font-bold text-[#15803D] text-[11px]">Disponible</span>
+                  <label class="flex items-center justify-center gap-2.5 p-3 rounded-lg border border-[#A7F3D0] bg-[#D1FAE5] cursor-pointer hover:bg-emerald-50 transition-all">
+                    <input v-model="newBookForm.status" class="text-[#1B396A] focus:ring-[#1B396A] cursor-pointer" name="nuevo_status" type="radio" value="disponible" />
+                    <span class="font-bold text-[#065F46] text-xs">Disponible</span>
                   </label>
-                  <label class="flex items-center gap-2 p-2.5 rounded-lg border border-purple-200 bg-purple-50/60 cursor-pointer hover:bg-purple-100/50 transition-colors">
-                    <input v-model="newBookForm.status" class="text-primary focus:ring-primary" name="nuevo_status" type="radio" value="catalogo" />
-                    <span class="font-bold text-[#7C3AED] text-[11px]">En catalogación</span>
+                  <label class="flex items-center justify-center gap-2.5 p-3 rounded-lg border border-[#DDD6FE] bg-[#EDE9FE] cursor-pointer hover:bg-purple-50 transition-all">
+                    <input v-model="newBookForm.status" class="text-[#1B396A] focus:ring-[#1B396A] cursor-pointer" name="nuevo_status" type="radio" value="catalogo" />
+                    <span class="font-bold text-[#5B21B6] text-xs">En catálogo</span>
                   </label>
                 </div>
               </div>
 
-              <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5 mt-2">
+              <div class="pt-3 border-t border-[#E2E8F0] flex items-center justify-end gap-2.5 mt-1">
                 <button
                   type="button"
-                  class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 font-bold transition-colors"
+                  class="px-5 py-2 rounded-lg border border-[#E2E8F0] text-[#64748B] hover:bg-slate-100 font-bold transition-colors"
                   :disabled="isSubmitting"
                   @click="closeNewBookModal"
                 >
                   Cancelar
                 </button>
                 <button
-                  type="button"
-                  class="px-4 py-2.5 rounded-xl border border-primary/30 text-primary hover:bg-primary/5 font-bold transition-colors disabled:opacity-60"
-                  :disabled="isSubmitting"
-                  @click="saveNewBook(true)"
-                >
-                  Guardar y añadir otro
-                </button>
-                <button
                   type="submit"
-                  class="px-6 py-2.5 rounded-xl bg-primary hover:bg-[#184580] text-white font-bold transition-all shadow-md flex items-center gap-1.5 active:scale-95 disabled:opacity-60"
+                  class="px-6 py-2 rounded-lg bg-[#1B396A] hover:bg-[#244B88] text-white font-bold transition-all shadow-sm flex items-center gap-1.5 disabled:opacity-60"
                   :disabled="isSubmitting"
                 >
-                  <span class="material-symbols-outlined text-sm text-tecnm-gold-light">check</span>
-                  <span>Guardar</span>
+                  <span>✓</span>
+                  <span>{{ isSubmitting ? 'Guardando...' : 'Guardar Ejemplar' }}</span>
                 </button>
               </div>
             </form>
@@ -2721,60 +2793,112 @@ onBeforeUnmount(() => {
           aria-labelledby="estanteModalTitle"
           @click.self="closeEstanteModal"
         >
-          <div class="bg-white max-w-lg w-full rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden max-h-[92vh]">
-            <div class="bg-[#002351] text-white px-6 py-4 flex items-center justify-between border-b border-[#C5A059]/40">
-              <div class="flex items-center gap-2.5">
-                <span class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-tecnm-gold">
-                  <span class="material-symbols-outlined text-lg">shelves</span>
-                </span>
-                <h3 id="estanteModalTitle" class="font-headline-sm !text-sm font-bold tracking-wide text-white">
+          <div class="bg-white max-w-[480px] w-full rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+            <div class="bg-[#0F2548] px-5 py-4 flex items-center justify-between border-b border-[#C5A059]/30">
+              <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center text-[#C5A059] shadow-sm">
+                  <span class="material-symbols-outlined text-[20px]">shelves</span>
+                </div>
+                <h3 id="estanteModalTitle" class="text-white font-bold text-base tracking-wide">
                   Registrar Nuevo Estante
                 </h3>
               </div>
               <button
                 type="button"
-                class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+                class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors text-sm font-bold"
                 title="Cerrar"
                 aria-label="Cerrar"
                 @click="closeEstanteModal"
               >
-                <span class="material-symbols-outlined text-lg">close</span>
+                ✕
               </button>
             </div>
 
-            <form class="p-6 flex flex-col gap-4 text-xs" @submit.prevent="saveNewEstante">
-              <div>
-                <div class="flex items-center justify-between mb-1">
-                  <label class="block font-bold text-slate-700" for="estanteCodigo">
-                    Código del Estante: <span class="text-rose-600">*</span>
+            <form class="p-6 flex flex-col gap-4" @submit.prevent="saveNewEstante">
+              <div class="flex flex-col gap-3.5">
+                <div>
+                  <label class="block font-bold text-[#1E293B] text-xs mb-1" for="regEstanteSelect">
+                    Estante: <span class="text-rose-600">*</span>
                   </label>
-                  <span class="font-citation-code text-[11px] font-semibold text-primary bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
-                    Siguiente consecutivo: {{ nextConsecutiveShelfCode }}
-                  </span>
+                  <div class="relative">
+                    <select
+                      id="regEstanteSelect"
+                      v-model="regEstanteSelect"
+                      class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
+                      required
+                      @change="estanteError = ''"
+                    >
+                      <option value="" disabled>Seleccionar estante...</option>
+                      <option v-for="n in 9" :key="n" :value="String(n)">Estante {{ n }}</option>
+                    </select>
+                    <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
+                      <span class="material-symbols-outlined text-base">expand_more</span>
+                    </div>
+                  </div>
                 </div>
-                <input
-                  id="estanteCodigo"
-                  v-model="estanteCodigo"
-                  class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-citation-code font-bold focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                  :placeholder="`Ej. ${nextConsecutiveShelfCode} (Estante.Columna 1-3.Repisa 1-5)`"
-                  required
-                  type="text"
-                  @input="estanteError = ''"
-                />
-                <p
-                  v-if="estanteError"
-                  class="mt-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
-                  role="alert"
-                >
-                  <span class="material-symbols-outlined text-sm text-rose-600">error</span>
-                  <span>{{ estanteError }}</span>
-                </p>
+
+                <div>
+                  <label class="block font-bold text-[#1E293B] text-xs mb-1" for="regColumnaSelect">
+                    Columna: <span class="text-rose-600">*</span>
+                  </label>
+                  <div class="relative">
+                    <select
+                      id="regColumnaSelect"
+                      v-model="regColumnaSelect"
+                      class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
+                      required
+                      @change="estanteError = ''"
+                    >
+                      <option value="" disabled>Seleccionar columna...</option>
+                      <option value="1">Columna 1</option>
+                      <option value="2">Columna 2</option>
+                      <option value="3">Columna 3</option>
+                      <option value="4">Columna 4</option>
+                      <option value="A">Columna A</option>
+                      <option value="B">Columna B</option>
+                    </select>
+                    <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
+                      <span class="material-symbols-outlined text-base">expand_more</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block font-bold text-[#1E293B] text-xs mb-1" for="regNivelSelect">
+                    Estantería / Nivel: <span class="text-rose-600">*</span>
+                  </label>
+                  <div class="relative">
+                    <select
+                      id="regNivelSelect"
+                      v-model="regNivelSelect"
+                      class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
+                      required
+                      @change="estanteError = ''"
+                    >
+                      <option value="" disabled>Seleccionar nivel...</option>
+                      <option v-for="n in 5" :key="n" :value="String(n)">Nivel / Balda {{ n }}</option>
+                    </select>
+                    <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
+                      <span class="material-symbols-outlined text-base">expand_more</span>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5 mt-2">
+              <p
+                v-if="estanteError"
+                class="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
+                role="alert"
+              >
+                <span class="material-symbols-outlined text-sm text-rose-600">error</span>
+                <span>{{ estanteError }}</span>
+              </p>
+
+              <div class="w-full border-t border-[#E2E8F0] my-1"></div>
+              <div class="flex items-center justify-end gap-3">
                 <button
                   type="button"
-                  class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 font-bold transition-colors"
+                  class="h-10 px-5 rounded-lg border border-[#E2E8F0] text-[#64748B] hover:bg-slate-100 text-xs font-bold transition-colors"
                   :disabled="isSubmitting"
                   @click="closeEstanteModal"
                 >
@@ -2782,11 +2906,11 @@ onBeforeUnmount(() => {
                 </button>
                 <button
                   type="submit"
-                  class="px-6 py-2.5 rounded-xl bg-primary hover:bg-[#184580] text-white font-bold transition-all shadow-md flex items-center gap-1.5 active:scale-95 disabled:opacity-60"
+                  class="h-10 px-6 rounded-lg bg-[#1B396A] hover:bg-[#244B88] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-60"
                   :disabled="isSubmitting"
                 >
-                  <span class="material-symbols-outlined text-sm text-tecnm-gold-light">check</span>
-                  <span>Guardar Estante</span>
+                  <span>✓</span>
+                  <span>{{ isSubmitting ? 'Guardando...' : 'Guardar Estante' }}</span>
                 </button>
               </div>
             </form>

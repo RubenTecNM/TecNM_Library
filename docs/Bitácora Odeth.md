@@ -854,6 +854,7 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - **Hero Banner:** gradiente institucional (`#1B396A` → `#0F2548`) con subtítulo *"Módulo de Bibliotecarios"*, título *"Biblioteca Tec Monclova"* y barra de búsqueda en tiempo real.
   - **6 KPI Metric Cards:** *Total Ejemplares*, *Disponibles*, *Prestados*, *En Reparación*, *En Baja* y *En Catálogo* con sus colores e íconos institucionales y filtro interactivo por estado.
   - **Barra de 3 acciones** (`+ Registrar Nuevo Ejemplar`, `+ Registrar Estante`, `+ Registrar Temas`), **cuadrícula de 4 columnas** con portadas 3D compactas (`72×106px`) y paginación funcional.
+  - **Modales alineados al diseño definitivo:** *Registrar Nuevo Ejemplar* con Folio, ISBN, Tema con sugerencias predictivas en chips, combos separados de *Estante*, *Columna* y *Estantería / Nivel*, Dewey, Cutter, Nota y Estatus Inicial; *Registrar Nuevo Estante* con los 3 selectores (*Estante*, *Columna*, *Estantería / Nivel*).
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
 
