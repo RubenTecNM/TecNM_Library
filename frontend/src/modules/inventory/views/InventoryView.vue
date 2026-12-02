@@ -3002,6 +3002,12 @@ onBeforeUnmount(() => {
   background-position: right 0.75rem center !important;
 }
 
+.inventory-select.appearance-none {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  background-image: none !important;
+}
+
 /* Isolated grids to avoid collision with global.css .grid */
 .inventory-metrics-grid {
   display: grid;
