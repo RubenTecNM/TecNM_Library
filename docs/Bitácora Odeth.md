@@ -923,6 +923,19 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - **4 Gráficas estadísticas:** dona de *Distribución de Visitas por Género*, dona multi-segmento de *Préstamos por Carrera*, barras verticales SVG de *Visitas Totales Semanales* con indicador de día pico, y lista *Top 5 libros más solicitados* con barras de progreso.
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
+---
+
+## Entrada 40 — Corrección integral de Modo Oscuro en header, tarjetas y gráficas SVG
+
+**Fecha:** 2026-12-02  
+**Alcance:** Frontend (`InstitutionalHeader.vue`, `global.css`, `DashboardView.vue`).
+
+### Qué se modificó
+- **`InstitutionalHeader.vue`:** se agregaron clases `dark:bg-[#131d31]`, `dark:border-[#243450]` y `dark:text-white` para que el título **Biblioteca Tec Monclova** sea legible en modo oscuro.
+- **`frontend/src/shared/styles/global.css`:** se ampliaron las reglas `html.dark` para cubrir fondos (`#F4F6F9`, `bg-slate-100/80`, pills `#D1FAE5`/`#FEF3C7`/`#FEE2E2`/`#EDE9FE`/`#EBF3FF`), textos (`#002554`, `#1E293B`, `#0F2548`, `#1B396A`, `#64748B`) y bordes claros (`border-slate-100`, `border-slate-200/70`, `border-slate-200/80`, `#E2E8F0`, `#CBD5E1`, `border-surface-container`) que quedaban claros en modo oscuro.
+- **`DashboardView.vue`:** se adaptaron trazos y textos de los SVG de donas y gráfica semanal (`dark:stroke-[#131d31]`, `dark:stroke-[#243450]`, `dark:fill-[#cbd5e1]`) para eliminar anillos/bordes blancos en modo oscuro.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
 
 
 

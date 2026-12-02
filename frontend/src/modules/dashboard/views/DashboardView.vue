@@ -428,7 +428,7 @@ function exportReport() {
             <div class="flex flex-col sm:flex-row items-center justify-center gap-8 py-4">
               <div class="relative w-44 h-44 flex items-center justify-center shrink-0">
                 <svg class="w-full h-full -rotate-90" viewBox="0 0 140 140">
-                  <circle cx="70" cy="70" fill="transparent" r="52" stroke="#E2E8F0" stroke-width="18"></circle>
+                  <circle class="stroke-[#E2E8F0] dark:stroke-[#243450]" cx="70" cy="70" fill="transparent" r="52" stroke-width="18"></circle>
                   <circle
                     v-if="genderDistribution.men > 0"
                     cx="70"
@@ -519,7 +519,7 @@ function exportReport() {
             <div v-else class="flex flex-col sm:flex-row items-center justify-center gap-6 py-2">
               <div class="relative w-44 h-44 flex items-center justify-center shrink-0">
                 <svg class="w-full h-full -rotate-90" viewBox="0 0 140 140">
-                  <circle cx="70" cy="70" fill="transparent" r="52" stroke="#FFFFFF" stroke-width="20"></circle>
+                  <circle class="stroke-white dark:stroke-[#131d31]" cx="70" cy="70" fill="transparent" r="52" stroke-width="20"></circle>
                   <circle
                     v-for="seg in careerSegments"
                     :key="seg.name"
@@ -532,8 +532,8 @@ function exportReport() {
                     :stroke-dashoffset="seg.dashOffset"
                     stroke-width="18"
                   ></circle>
-                  <circle cx="70" cy="70" fill="transparent" r="61.5" stroke="#E2E8F0" stroke-width="1"></circle>
-                  <circle cx="70" cy="70" fill="transparent" r="42.5" stroke="#E2E8F0" stroke-width="1"></circle>
+                  <circle class="stroke-[#E2E8F0] dark:stroke-[#243450]" cx="70" cy="70" fill="transparent" r="61.5" stroke-width="1"></circle>
+                  <circle class="stroke-[#E2E8F0] dark:stroke-[#243450]" cx="70" cy="70" fill="transparent" r="42.5" stroke-width="1"></circle>
                 </svg>
                 <div class="absolute flex flex-col items-center justify-center">
                   <span class="font-headline-md !text-2xl font-extrabold text-[#1E293B] leading-none">100%</span>
@@ -595,7 +595,7 @@ function exportReport() {
               <svg class="w-full h-48 overflow-visible" viewBox="0 0 500 170">
                 <template v-for="tick in weeklyScale.ticks" :key="tick.y">
                   <line
-                    :stroke="tick.value === 0 ? '#CBD5E1' : '#E2E8F0'"
+                    :class="tick.value === 0 ? 'stroke-[#CBD5E1] dark:stroke-[#334155]' : 'stroke-[#E2E8F0] dark:stroke-[#243450]'"
                     :stroke-dasharray="tick.value === 0 ? undefined : '3 3'"
                     stroke-width="1"
                     x1="35"
@@ -626,7 +626,7 @@ function exportReport() {
                   </g>
                   <text
                     v-else
-                    fill="#1B396A"
+                    class="fill-[#1B396A] dark:fill-[#cbd5e1]"
                     font-size="11"
                     font-weight="700"
                     text-anchor="middle"
@@ -636,7 +636,7 @@ function exportReport() {
                     {{ bar.total }}
                   </text>
                   <text
-                    :fill="bar.isPeak ? '#1B396A' : '#64748B'"
+                    :class="bar.isPeak ? 'fill-[#1B396A] dark:fill-[#C5A059]' : 'fill-[#64748B] dark:fill-[#94a3b8]'"
                     font-size="11"
                     :font-weight="bar.isPeak ? '700' : '600'"
                     text-anchor="middle"
