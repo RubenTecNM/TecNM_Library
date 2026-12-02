@@ -18,12 +18,6 @@ useTheme()
 
 const navItems: NavItem[] = [
   {
-    label: 'Panel',
-    icon: 'grid_view',
-    to: '/dashboard',
-    routeName: 'dashboard',
-  },
-  {
     label: 'Inventario',
     icon: 'shelves',
     to: '/inventory',
@@ -46,6 +40,12 @@ const navItems: NavItem[] = [
     icon: 'person_check',
     to: '/attendance',
     routeName: 'attendance',
+  },
+  {
+    label: 'Panel',
+    icon: 'grid_view',
+    to: '/dashboard',
+    routeName: 'dashboard',
   },
 ]
 
