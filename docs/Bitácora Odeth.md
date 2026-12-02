@@ -882,6 +882,20 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - **Bitácora de Circulación:** pestañas rápidas (*Activos*, *Entrega Hoy*, *Vencidos*, *Historial*), filtro por carrera, exportación CSV, sincronización, acciones *Devolución* / *Renovar* / *Recordatorio* y paginación configurable.
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
+---
+
+## Entrada 37 — Implementación completa del módulo **Devolución** (`ReturnsView.vue`)
+
+**Fecha:** 2026-12-01  
+**Alcance:** Frontend (`frontend/src/modules/circulation/views/ReturnsView.vue`).
+
+### Qué se modificó
+- **`ReturnsView.vue`:** se integró el diseño completo de Devolución conservando `<InstitutionalHeader />` superior y el menú lateral (`MainLayout.vue`), conectado a `/api/circulation/loans` y `/api/circulation/loans/{id}/return`:
+  - **Recepción de préstamos:** buscador por folio/matrícula y chips de préstamos pendientes.
+  - **Resumen y Verificación de Ejemplar:** Bento Grid de 3 columnas (*Datos del Ejemplar*, *Datos del Prestatario*, *Plazos y Cumplimiento* con cálculo dinámico de retraso) y botón *Confirmar Devolución e Ingresar a Acervo*.
+  - **Historial de Devoluciones y Modales:** tabla con filtros de periodo (*Hoy*, *Esta Semana*, *Este Mes*), exportación CSV, paginación y modales **Comprobante de Devolución** y **Detalle de Registro de Devolución**.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
 
 
 
