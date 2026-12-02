@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import InstitutionalHeader from '../../../shared/components/InstitutionalHeader.vue'
 import { searchBooks } from '../../inventory/api/inventoryApi'
 import type { BookApiDto } from '../../inventory/types/inventory'
 import {
@@ -623,25 +624,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="circulation-view flex flex-col flex-1 min-h-screen bg-background">
+    <InstitutionalHeader />
     <main class="w-full flex-1 px-4 sm:px-8 py-6 bg-background">
       <div class="max-w-[1520px] mx-auto flex flex-col gap-6">
-        <!-- Header Title & Action Toolbar -->
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-surface-container-high/70">
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full bg-secondary"></span>
-              <span class="font-label-sm text-label-sm text-secondary uppercase tracking-widest font-semibold">
-                Circulación Activa • TecNM Campus Monclova
-              </span>
-            </div>
-            <h1 class="font-headline-lg !text-[26px] sm:!text-[30px] font-bold text-primary tracking-tight">
-              Módulo de Circulación y Préstamos
-            </h1>
-            <p class="font-body-md text-body-md !text-on-surface-variant !max-w-none">
-              Control integral de préstamos (plazo 3 días), renovaciones (+3 días), devoluciones y alertas de bloqueo de inscripción
-            </p>
-          </div>
-        </div>
 
         <!-- Feedback Alert Banner -->
         <div

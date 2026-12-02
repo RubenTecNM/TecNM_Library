@@ -2,7 +2,7 @@
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import ThemeToggleButton from '../../../shared/components/ThemeToggleButton.vue'
+import InstitutionalHeader from '../../../shared/components/InstitutionalHeader.vue'
 import {
   fetchDashboardSummary,
   type DashboardPeriodKey,
@@ -190,28 +190,7 @@ function goToDemographicDetail() {
 
 <template>
   <div class="dashboard-view flex flex-col flex-1 min-h-screen bg-background">
-    <!-- Top Institutional Header -->
-    <header class="w-full px-4 sm:px-8 pt-6 pb-4 flex flex-col gap-1 bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-surface-container-high/60">
-      <div class="max-w-[1520px] w-full mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex flex-col">
-          <span class="font-label-sm text-label-sm text-secondary uppercase font-semibold tracking-wider">
-            Tecnológico Nacional de México • Campus Monclova
-          </span>
-          <h1 class="font-headline-lg !text-[26px] sm:!text-[30px] text-primary font-bold tracking-tight">
-            Biblioteca Tec Monclova
-          </h1>
-        </div>
-        <div class="flex items-center gap-2">
-          <ThemeToggleButton />
-          <div class="flex items-center gap-2 bg-surface-container-low px-3.5 py-1.5 rounded-full border border-surface-container-high/60">
-            <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
-            <span class="font-label-sm text-label-sm text-on-surface-variant font-medium">
-              Servicio Activo • Sala General
-            </span>
-          </div>
-        </div>
-      </div>
-    </header>
+    <InstitutionalHeader />
 
     <main class="w-full flex-1 px-4 sm:px-8 py-6 bg-background">
       <div class="max-w-[1520px] mx-auto flex flex-col gap-6 pb-8">

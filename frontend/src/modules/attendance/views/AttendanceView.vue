@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import ThemeToggleButton from '../../../shared/components/ThemeToggleButton.vue'
+import InstitutionalHeader from '../../../shared/components/InstitutionalHeader.vue'
 import {
   createAttendanceVisit,
   deleteAttendanceVisit,
@@ -651,27 +651,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="attendance-page flex flex-col min-h-screen bg-background">
-    <!-- Top Institutional Header -->
-    <header
-      class="w-full px-4 sm:px-space-xl pt-space-lg pb-space-md flex flex-col gap-space-xs bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)]"
-    >
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-col">
-          <h1 class="font-headline-lg !text-[24px] sm:!text-[30px] text-primary font-bold tracking-tight !leading-tight">
-            Biblioteca Tec Monclova
-          </h1>
-        </div>
-        <div class="flex items-center gap-space-sm">
-          <ThemeToggleButton />
-          <div class="flex items-center gap-space-xs bg-surface-container-low px-space-md py-space-xs rounded-full">
-            <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
-            <span class="font-label-sm text-label-sm text-on-surface-variant font-medium">
-              Servicio Activo • Sala General
-            </span>
-          </div>
-        </div>
-      </div>
-    </header>
+    <InstitutionalHeader />
 
     <main class="w-full flex-1 px-4 sm:px-space-xl py-space-lg bg-background">
       <div class="flex flex-col w-full gap-space-lg">

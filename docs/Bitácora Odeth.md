@@ -857,6 +857,18 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
   - **Modales alineados al diseño definitivo:** *Registrar Nuevo Ejemplar* con Folio, ISBN, Tema con sugerencias predictivas en chips, combos separados de *Estante*, *Columna* y *Estantería / Nivel*, Dewey, Cutter, Nota y Estatus Inicial; *Registrar Nuevo Estante* con los 3 selectores (*Estante*, *Columna*, *Estantería / Nivel*).
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
+---
+
+## Entrada 35 — Unificación del header superior institucional
+
+**Fecha:** 2026-12-01  
+**Alcance:** Frontend (`InstitutionalHeader.vue`, `DashboardView.vue`, `CirculationView.vue`, `ReturnsView.vue`, `AttendanceView.vue`).
+
+### Qué se creó y modificó
+- **`frontend/src/shared/components/InstitutionalHeader.vue`:** nuevo componente compartido basado en el banner institucional (`#institutional-header`, título **Biblioteca Tec Monclova** en `#002554`, `sticky top-0 z-50`).
+- **Vistas actualizadas:** se reemplazó el header anterior en **Panel** (`DashboardView.vue`), **Préstamos** (`CirculationView.vue`), **Devolución** (`ReturnsView.vue`) y **Asistencia** (`AttendanceView.vue`) por `<InstitutionalHeader />`.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
 
 
 
