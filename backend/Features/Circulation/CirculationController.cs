@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace TecNM.Api.Features.Circulation;
@@ -9,6 +10,7 @@ public sealed class CirculationController(
     IStudentDataProvider studentDataProvider) : ControllerBase
 {
     [HttpGet("students/{matricula}")]
+    [Authorize]
     public async Task<ActionResult<StudentDataDto>> GetStudentByMatricula(string matricula)
     {
         var student = await studentDataProvider.GetByMatriculaAsync(matricula);
@@ -21,6 +23,7 @@ public sealed class CirculationController(
     }
 
     [HttpGet("loans")]
+    [Authorize]
     public async Task<ActionResult> GetCirculationSummary(
         [FromQuery] string? tipoUsuario = null,
         [FromQuery] string? carrera = null,
@@ -37,6 +40,7 @@ public sealed class CirculationController(
     }
 
     [HttpPost("loans")]
+    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<CirculationLoanDto>> CreateLoan([FromBody] CreateLoanRequest req)
     {
         var (loan, error, isConflict) = await circulationService.CreateLoanAsync(req);
@@ -51,6 +55,7 @@ public sealed class CirculationController(
     }
 
     [HttpPut("loans/{id:int}/return")]
+    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<CirculationLoanDto>> ReturnLoan(
         int id,
         [FromBody] ReturnLoanRequest? req = null,
@@ -72,6 +77,7 @@ public sealed class CirculationController(
     }
 
     [HttpPut("loans/{id:int}/renew")]
+    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<CirculationLoanDto>> RenewLoan(int id)
     {
         var (loan, error, isNotFound) = await circulationService.RenewLoanAsync(id);

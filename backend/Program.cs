@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
+using TecNM.Api.Core.Identity;
 using TecNM.Api.Data;
 using TecNM.Api.Features.Attendance;
 using TecNM.Api.Features.Books;
@@ -53,7 +56,30 @@ foreach (var origin in allowedOrigins)
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.AddSecurityDefinition(MockBearerAuthenticationHandler.SchemeName, new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "Token",
+        In = ParameterLocation.Header,
+        Description = "Tokens Mock de TecNM_LoginControl: admin-token | librarian-token | student-token"
+    });
+
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference(MockBearerAuthenticationHandler.SchemeName, document)] = []
+    });
+});
+builder.Services.AddSingleton<IIdentityProvider, MockIdentityProvider>();
+builder.Services
+    .AddAuthentication(MockBearerAuthenticationHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, MockBearerAuthenticationHandler>(
+        MockBearerAuthenticationHandler.SchemeName,
+        null);
+builder.Services.AddAuthorization();
 builder.Services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddScoped<IBookService, BookService>();
 builder.Services.AddScoped<IStudentDataProvider, MockStudentDataProvider>();
@@ -73,7 +99,9 @@ if (!app.Environment.IsDevelopment())
 app.UseCors(FrontendCors);
 app.UseSwagger();
 app.UseSwaggerUI();
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapControllers();
 
 app.Run();
