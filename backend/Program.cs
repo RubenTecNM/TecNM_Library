@@ -66,7 +66,7 @@ builder.Services.AddSwaggerGen(options =>
         Scheme = "bearer",
         BearerFormat = "Token",
         In = ParameterLocation.Header,
-        Description = "Tokens Mock de TecNM_LoginControl: admin-token | librarian-token | student-token"
+        Description = "Tokens Mock de TecNM_LoginControl: admin-token | librarian-token | reader-token"
     });
 
     options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
