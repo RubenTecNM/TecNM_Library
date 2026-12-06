@@ -21,10 +21,17 @@ public sealed class CirculationController(
     }
 
     [HttpGet("loans")]
-    public async Task<ActionResult<CirculationSummaryDto>> GetCirculationSummary(
+    public async Task<ActionResult> GetCirculationSummary(
         [FromQuery] string? tipoUsuario = null,
-        [FromQuery] string? carrera = null)
+        [FromQuery] string? carrera = null,
+        [FromQuery] string? search = null)
     {
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var activeLoans = await circulationService.SearchActiveLoansAsync(search, tipoUsuario, carrera);
+            return Ok(activeLoans);
+        }
+
         var summary = await circulationService.GetCirculationSummaryAsync(tipoUsuario, carrera);
         return Ok(summary);
     }
@@ -44,9 +51,13 @@ public sealed class CirculationController(
     }
 
     [HttpPut("loans/{id:int}/return")]
-    public async Task<ActionResult<CirculationLoanDto>> ReturnLoan(int id)
+    public async Task<ActionResult<CirculationLoanDto>> ReturnLoan(
+        int id,
+        [FromBody] ReturnLoanRequest? req = null,
+        [FromQuery] bool? isDamaged = null)
     {
-        var (loan, error, isNotFound) = await circulationService.ReturnLoanAsync(id);
+        var damaged = isDamaged ?? req?.IsDamaged ?? false;
+        var (loan, error, isNotFound) = await circulationService.ReturnLoanAsync(id, damaged);
         if (isNotFound)
         {
             return NotFound(new { message = error });

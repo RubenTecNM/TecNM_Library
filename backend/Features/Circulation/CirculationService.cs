@@ -8,8 +8,9 @@ namespace TecNM.Api.Features.Circulation;
 public interface ICirculationService
 {
     Task<CirculationSummaryDto> GetCirculationSummaryAsync(string? tipoUsuario = null, string? carrera = null);
+    Task<IReadOnlyList<CirculationLoanDto>> SearchActiveLoansAsync(string search, string? tipoUsuario = null, string? carrera = null);
     Task<(CirculationLoanDto? Loan, string? Error, bool IsConflict)> CreateLoanAsync(CreateLoanRequest req);
-    Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> ReturnLoanAsync(int loanId);
+    Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> ReturnLoanAsync(int loanId, bool isDamaged = false);
     Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> RenewLoanAsync(int loanId);
 }
 
@@ -21,7 +22,9 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
     private const int StandardLoanBusinessDays = 3;
     private const int RenewalAdditionalBusinessDays = 3;
     private const int MaxActiveLoansPerBorrower = 3;
+    private const int AvailableBookStatusId = 1;
     private const int BorrowedBookStatusId = 2;
+    private const int RepairBookStatusId = 3;
 
     /// <summary>
     /// Suma días hábiles (lunes a viernes), ignorando sábados y domingos.
@@ -76,6 +79,70 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         ["energias"] = "Ing. en Energías Renovables",
         ["electronica"] = "Ing. Electrónica",
     };
+
+    public async Task<IReadOnlyList<CirculationLoanDto>> SearchActiveLoansAsync(
+        string search,
+        string? tipoUsuario = null,
+        string? carrera = null)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var normalizedSearch = BookService.NormalizeSearchText(search);
+        var cleanSearch = search.Trim();
+
+        var activeLoans = await db.Loans
+            .Include(l => l.Book)
+            .Include(l => l.Borrower)
+            .AsNoTracking()
+            .Where(l => l.ReturnDate == null)
+            .OrderByDescending(l => l.StartDate)
+            .ThenByDescending(l => l.Id)
+            .ToListAsync();
+
+        if (!string.IsNullOrWhiteSpace(tipoUsuario))
+        {
+            var normalizedTipo = BookService.NormalizeSearchText(tipoUsuario);
+            activeLoans = activeLoans
+                .Where(l => BookService.NormalizeSearchText(l.Borrower?.BorrowerType) == normalizedTipo)
+                .ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(carrera))
+        {
+            var normalizedCarrera = BookService.NormalizeSearchText(carrera);
+            activeLoans = activeLoans
+                .Where(l =>
+                {
+                    var major = l.Borrower?.Major ?? string.Empty;
+                    var normMajor = BookService.NormalizeSearchText(major);
+                    var key = ResolveCareerKey(major);
+                    return normMajor.Contains(normalizedCarrera, StringComparison.Ordinal)
+                        || key.Equals(normalizedCarrera, StringComparison.OrdinalIgnoreCase);
+                })
+                .ToList();
+        }
+
+        var matched = activeLoans
+            .Where(l =>
+            {
+                var loanFolio = l.LoanFolio ?? string.Empty;
+                var bookFolio = BookService.NormalizeFolio(l.Book?.Folio);
+                var name = BookService.NormalizeSearchText(l.Borrower?.Name);
+                var studentId = l.Borrower?.StudentId ?? string.Empty;
+                var employeeId = l.Borrower?.EmployeeId ?? string.Empty;
+                var institutionalId = l.Borrower?.InstitutionalId ?? string.Empty;
+
+                return loanFolio.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
+                    || bookFolio.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
+                    || studentId.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
+                    || employeeId.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
+                    || institutionalId.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
+                    || name.Contains(normalizedSearch, StringComparison.Ordinal);
+            })
+            .Select(l => MapLoanToDto(l, today))
+            .ToList();
+
+        return matched;
+    }
 
     public async Task<CirculationSummaryDto> GetCirculationSummaryAsync(
         string? tipoUsuario = null,
@@ -313,7 +380,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         return (MapLoanToDto(createdLoan, today), null, false);
     }
 
-    public async Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> ReturnLoanAsync(int loanId)
+    public async Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> ReturnLoanAsync(int loanId, bool isDamaged = false)
     {
         var loan = await db.Loans
             .Include(l => l.Book)
@@ -325,6 +392,11 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             return (null, "Préstamo no encontrado.", true);
         }
 
+        if (loan.ReturnDate.HasValue)
+        {
+            return (null, "Este préstamo ya fue devuelto anteriormente.", false);
+        }
+
         var now = DateTime.UtcNow;
         var today = DateOnly.FromDateTime(now);
         loan.ReturnDate = today;
@@ -332,7 +404,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
 
         if (loan.Book is not null)
         {
-            loan.Book.StatusId = 1; // Disponible nuevamente en inventario
+            loan.Book.StatusId = isDamaged ? RepairBookStatusId : AvailableBookStatusId;
             loan.Book.DateUpdate = now;
         }
 
@@ -396,13 +468,22 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
 
         string state;
         string statusText;
+        string? returnStatus = null;
         bool hasEnrollmentBlock = false;
         string? enrollmentBlockReason = null;
 
         if (isReturned)
         {
+            var actualReturnDate = loan.ReturnDate!.Value;
+            var isLateReturn = actualReturnDate > loan.DueDate;
+            var delayDays = isLateReturn ? actualReturnDate.DayNumber - loan.DueDate.DayNumber : 0;
+
             state = "devuelto";
-            statusText = "Devuelto • Sin bloqueo de inscripción";
+            daysOverdue = delayDays;
+            returnStatus = isLateReturn
+                ? $"Con Retraso ({delayDays} {(delayDays == 1 ? "día" : "días")})"
+                : "A Tiempo";
+            statusText = returnStatus;
         }
         else if (isOverdue)
         {
@@ -450,7 +531,9 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             HasEnrollmentBlock: hasEnrollmentBlock,
             EnrollmentBlockReason: enrollmentBlockReason,
             DaysOverdue: daysOverdue,
-            LoanFolio: loan.LoanFolio ?? string.Empty
+            LoanFolio: loan.LoanFolio ?? string.Empty,
+            ReturnStatus: returnStatus,
+            BookStatusId: loan.Book?.StatusId ?? 0
         );
     }
 

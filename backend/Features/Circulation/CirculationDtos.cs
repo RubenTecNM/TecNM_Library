@@ -31,7 +31,9 @@ public record CirculationLoanDto(
     bool HasEnrollmentBlock,
     string? EnrollmentBlockReason,
     int DaysOverdue,
-    string LoanFolio = ""
+    string LoanFolio = "",
+    string? ReturnStatus = null,
+    int BookStatusId = 0
 );
 
 public record BlockedStudentAlertDto(
@@ -77,4 +79,8 @@ public record CreateLoanRequest(
     string ControlNumber,
     string? CareerKey = null,
     string? BorrowerType = null
+);
+
+public record ReturnLoanRequest(
+    bool IsDamaged = false
 );
