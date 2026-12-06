@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useAuthStore } from '../../../shared/stores/authStore'
+const { canManageBooks } = useAuthStore()
 import {
   createBook,
   createShelf,
@@ -1691,8 +1693,8 @@ onBeforeUnmount(() => {
         <!-- Main Content & Catalog -->
         <section class="w-full px-4 sm:px-8 py-5">
           <div class="max-w-[1720px] mx-auto flex flex-col gap-5">
-            <!-- Action Bar: 3 Primary Buttons -->
-            <div class="inventory-actions-grid w-full">
+            <!-- Action Bar: 3 Primary Buttons (Admin / Librarian only) -->
+            <div v-if="canManageBooks" class="inventory-actions-grid w-full">
               <button
                 type="button"
                 class="h-11 px-5 bg-[#1B396A] hover:bg-[#244B88] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]"
@@ -2076,7 +2078,7 @@ onBeforeUnmount(() => {
                     Ejemplar <strong>dado de baja por dictamen</strong>. Su estatus es definitivo y no puede volver a cambiar de estado ni prestarse (solo puedes consultar o corregir sus datos bibliográficos).
                   </span>
                 </div>
-                <div class="inv-grid-3">
+                <div v-if="canManageBooks" class="inv-grid-3">
                   <button
                     type="button"
                     class="h-11 px-4 bg-primary hover:bg-[#184580] text-white font-label-sm text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-md hover:shadow-lg active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"

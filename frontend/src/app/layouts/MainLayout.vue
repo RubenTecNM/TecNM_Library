@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import ThemeToggleButton from '../../shared/components/ThemeToggleButton.vue'
 import { useTheme } from '../../shared/composables/useTheme'
+import { useAuthStore } from '../../shared/stores/authStore'
 import tecnmIsologo from '../../shared/assets/tecnm-isologo.svg'
 
 interface NavItem {
@@ -10,10 +11,12 @@ interface NavItem {
   icon: string
   to?: string
   routeName?: string
+  requiresStaff?: boolean
 }
 
 const route = useRoute()
 const mobileMenuOpen = ref(false)
+const auth = useAuthStore()
 useTheme()
 
 const navItems: NavItem[] = [
@@ -28,26 +31,34 @@ const navItems: NavItem[] = [
     icon: 'sync_alt',
     to: '/circulation',
     routeName: 'circulation',
+    requiresStaff: true,
   },
   {
     label: 'Devolución',
     icon: 'assignment_return',
     to: '/returns',
     routeName: 'returns',
+    requiresStaff: true,
   },
   {
     label: 'Asistencia',
     icon: 'person_check',
     to: '/attendance',
     routeName: 'attendance',
+    requiresStaff: true,
   },
   {
     label: 'Panel',
     icon: 'grid_view',
     to: '/dashboard',
     routeName: 'dashboard',
+    requiresStaff: true,
   },
 ]
+
+const visibleNavItems = computed(() =>
+  navItems.filter((item) => !item.requiresStaff || auth.canManageBooks.value),
+)
 
 function isActive(item: NavItem): boolean {
   if (!item.routeName) return false
@@ -143,7 +154,7 @@ onBeforeUnmount(() => {
         </div>
 
         <nav class="flex flex-col gap-1.5" aria-label="Módulos de Gestión">
-          <template v-for="item in navItems" :key="item.label">
+          <template v-for="item in visibleNavItems" :key="item.label">
             <RouterLink
               v-if="item.to"
               :to="item.to"
@@ -193,10 +204,10 @@ onBeforeUnmount(() => {
           </div>
           <div class="flex flex-col overflow-hidden">
             <span class="font-label-md text-label-md text-on-primary font-medium truncate">
-              Lic. M. Rodríguez
+              {{ auth.name }}
             </span>
             <span class="font-label-sm text-label-sm text-primary-fixed-dim truncate">
-              Administradora del Sistema
+              {{ auth.roleLabel }}
             </span>
           </div>
         </div>
