@@ -41,6 +41,10 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            entity.Property(e => e.EstanteNumber).HasColumnName("estante_number").IsRequired();
+            entity.Property(e => e.ColumnNumber).HasColumnName("column_number").IsRequired();
+            entity.Property(e => e.LevelNumber).HasColumnName("level_number").IsRequired();
+            entity.HasIndex(e => new { e.EstanteNumber, e.ColumnNumber, e.LevelNumber }).IsUnique();
             ConfigureAuditFields(entity);
         });
 
@@ -113,6 +117,7 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.Property(e => e.Note).HasColumnName("note");
             entity.Property(e => e.Author).HasColumnName("author").HasMaxLength(255);
             entity.Property(e => e.Folio).HasColumnName("folio").HasMaxLength(50).IsRequired();
+            entity.Property(e => e.Isbn).HasColumnName("isbn").HasMaxLength(13);
             entity.Property(e => e.Dewey).HasColumnName("dewey").HasMaxLength(50).IsRequired();
             entity.Property(e => e.Cutter).HasColumnName("cutter").HasMaxLength(50).IsRequired();
             entity.Property(e => e.StatusId).HasColumnName("status_id");

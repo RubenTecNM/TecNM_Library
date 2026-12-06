@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TecNM.Api.Data;
@@ -92,36 +93,88 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
         );
     }
 
+    private const int MinimumStartingFolio = 5001;
+
+    private async Task<string> GenerateNextSequentialFolioAsync(CancellationToken cancellationToken)
+    {
+        var existingFolios = await db.Books
+            .IgnoreQueryFilters()
+            .Select(b => b.Folio)
+            .ToListAsync(cancellationToken);
+
+        var usedNumbers = new HashSet<int>();
+        foreach (var raw in existingFolios)
+        {
+            var cleaned = raw?.Trim().TrimStart('#').Trim();
+            if (int.TryParse(cleaned, NumberStyles.Integer, CultureInfo.InvariantCulture, out var num)
+                && num >= MinimumStartingFolio)
+            {
+                usedNumbers.Add(num);
+            }
+        }
+
+        var next = usedNumbers.Count > 0
+            ? Math.Max(MinimumStartingFolio, usedNumbers.Max() + 1)
+            : MinimumStartingFolio;
+
+        while (usedNumbers.Contains(next))
+        {
+            next++;
+        }
+
+        return next.ToString(CultureInfo.InvariantCulture);
+    }
+
     public async Task<(BookDto? Book, string? ErrorMessage, int StatusCode)> CreateBookAsync(
         CreateBookRequest req,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(req.Title) || string.IsNullOrWhiteSpace(req.Folio))
+        if (string.IsNullOrWhiteSpace(req.Title))
         {
-            return (null, "Título y Folio son obligatorios.", StatusCodes.Status400BadRequest);
+            return (null, "El título es obligatorio.", StatusCodes.Status400BadRequest);
         }
 
-        var normalizedFolio = req.Folio.Trim();
-        var exists = await db.Books.AnyAsync(b => b.Folio == normalizedFolio, cancellationToken);
-        if (exists)
-        {
-            return (null, $"El folio '{normalizedFolio}' ya se encuentra registrado.", StatusCodes.Status409Conflict);
-        }
+        var assignedFolio = await GenerateNextSequentialFolioAsync(cancellationToken);
 
-        var statusId = req.StatusId > 0 ? req.StatusId : 1;
-        var shelfId = req.ShelfId > 0 ? req.ShelfId : 1;
+        var statusId = req.InitialStatus.Trim() switch
+        {
+            "Disponible" => 1,
+            "En Catálogo" => 5,
+            _ => 0
+        };
+
+        if (statusId == 0)
+        {
+            return (null, "El estado inicial solo acepta 'Disponible' o 'En Catálogo'.", StatusCodes.Status400BadRequest);
+        }
 
         var status = await db.BookStatuses.AsNoTracking().FirstOrDefaultAsync(s => s.Id == statusId, cancellationToken);
-        var shelf = await db.Shelves.AsNoTracking().FirstOrDefaultAsync(s => s.Id == shelfId, cancellationToken);
-
         if (status is null)
         {
             return (null, "El estatus seleccionado no existe en el catálogo.", StatusCodes.Status400BadRequest);
         }
 
+        var shelf = await db.Shelves
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s =>
+                s.IdStatus
+                && s.EstanteNumber == req.EstanteNumber
+                && s.ColumnNumber == req.ColumnNumber
+                && s.LevelNumber == req.LevelNumber,
+                cancellationToken);
+
         if (shelf is null)
         {
-            return (null, "El estante seleccionado no existe en el catálogo.", StatusCodes.Status400BadRequest);
+            return (null, $"La combinación de estante ({req.EstanteNumber}.{req.ColumnNumber}.{req.LevelNumber}) no existe en la base de datos.", StatusCodes.Status400BadRequest);
+        }
+
+        var topicExists = await db.Topics
+            .AsNoTracking()
+            .AnyAsync(t => t.Id == req.TopicId && t.IdStatus, cancellationToken);
+
+        if (!topicExists)
+        {
+            return (null, $"El tema con TopicId {req.TopicId} no existe en la base de datos.", StatusCodes.Status400BadRequest);
         }
 
         var book = new Book
@@ -129,16 +182,26 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
             Title = req.Title.Trim(),
             Author = req.Author?.Trim(),
             Note = req.Note?.Trim(),
-            Folio = normalizedFolio,
+            Folio = assignedFolio,
+            Isbn = req.Isbn.Trim(),
             Dewey = req.Dewey.Trim(),
             Cutter = req.Cutter.Trim(),
             StatusId = statusId,
-            ShelfId = shelfId,
+            ShelfId = shelf.Id,
             DateCreate = DateTime.UtcNow,
             IdStatus = true
         };
 
         db.Books.Add(book);
+        await db.SaveChangesAsync(cancellationToken);
+
+        db.BookTopics.Add(new BookTopic
+        {
+            BookId = book.Id,
+            TopicId = req.TopicId,
+            DateCreate = DateTime.UtcNow,
+            IdStatus = true
+        });
         await db.SaveChangesAsync(cancellationToken);
 
         book.Status = status;
@@ -195,7 +258,7 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
             .AsNoTracking()
             .Where(s => s.IdStatus)
             .OrderBy(s => s.Name)
-            .Select(s => new ShelfDto(s.Id, s.Name))
+            .Select(s => new ShelfDto(s.Id, s.Name, s.EstanteNumber, s.ColumnNumber, s.LevelNumber))
             .ToListAsync(cancellationToken);
     }
 

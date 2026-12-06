@@ -52,6 +52,8 @@ foreach (var origin in allowedOrigins)
 }
 
 builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddScoped<IBookService, BookService>();
 builder.Services.AddScoped<ICirculationService, CirculationService>();
@@ -68,6 +70,8 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 app.UseCors(FrontendCors);
+app.UseSwagger();
+app.UseSwaggerUI();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 app.MapControllers();
 
