@@ -56,6 +56,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddScoped<IBookService, BookService>();
+builder.Services.AddScoped<IStudentDataProvider, MockStudentDataProvider>();
 builder.Services.AddScoped<ICirculationService, CirculationService>();
 builder.Services.AddScoped<IBooksService, BooksService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();

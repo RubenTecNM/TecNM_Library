@@ -7,19 +7,63 @@ namespace TecNM.Api.Features.Circulation;
 
 public interface ICirculationService
 {
-    Task<CirculationSummaryDto> GetCirculationSummaryAsync();
+    Task<CirculationSummaryDto> GetCirculationSummaryAsync(string? tipoUsuario = null, string? carrera = null);
     Task<(CirculationLoanDto? Loan, string? Error, bool IsConflict)> CreateLoanAsync(CreateLoanRequest req);
     Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> ReturnLoanAsync(int loanId);
     Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> RenewLoanAsync(int loanId);
 }
 
-public sealed class CirculationService(TecNMDbContext db) : ICirculationService
+public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider studentDataProvider) : ICirculationService
 {
     /// <summary>
-    /// Plazo oficial de préstamo y renovación: 3 días.
+    /// Plazo oficial de préstamo y renovación: 3 días hábiles (lunes a viernes).
     /// </summary>
-    private const int StandardLoanDays = 3;
-    private const int RenewalAdditionalDays = 3;
+    private const int StandardLoanBusinessDays = 3;
+    private const int RenewalAdditionalBusinessDays = 3;
+    private const int MaxActiveLoansPerBorrower = 3;
+    private const int BorrowedBookStatusId = 2;
+
+    /// <summary>
+    /// Suma días hábiles (lunes a viernes), ignorando sábados y domingos.
+    /// </summary>
+    public static DateOnly AddBusinessDays(DateOnly startDate, int businessDays)
+    {
+        var current = startDate;
+        var added = 0;
+        while (added < businessDays)
+        {
+            current = current.AddDays(1);
+            if (current.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            {
+                added++;
+            }
+        }
+
+        return current;
+    }
+
+    private async Task<string> GenerateNextLoanFolioAsync(int year)
+    {
+        var prefix = $"PR-{year}-";
+        var yearFolios = await db.Loans
+            .IgnoreQueryFilters()
+            .Where(l => l.LoanFolio != null && l.LoanFolio.StartsWith(prefix))
+            .Select(l => l.LoanFolio!)
+            .ToListAsync();
+
+        var maxConsecutive = 0;
+        foreach (var folio in yearFolios)
+        {
+            var suffix = folio[prefix.Length..];
+            if (int.TryParse(suffix, NumberStyles.Integer, CultureInfo.InvariantCulture, out var num)
+                && num > maxConsecutive)
+            {
+                maxConsecutive = num;
+            }
+        }
+
+        return $"{prefix}{(maxConsecutive + 1):D4}";
+    }
 
     private static readonly Dictionary<string, string> CareerLabels = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -33,7 +77,9 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
         ["electronica"] = "Ing. Electrónica",
     };
 
-    public async Task<CirculationSummaryDto> GetCirculationSummaryAsync()
+    public async Task<CirculationSummaryDto> GetCirculationSummaryAsync(
+        string? tipoUsuario = null,
+        string? carrera = null)
     {
         var now = DateTime.UtcNow;
         var today = DateOnly.FromDateTime(now);
@@ -44,6 +90,29 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
             .OrderByDescending(l => l.StartDate)
             .ThenByDescending(l => l.Id)
             .ToListAsync();
+
+        if (!string.IsNullOrWhiteSpace(tipoUsuario))
+        {
+            var normalizedTipo = BookService.NormalizeSearchText(tipoUsuario);
+            loans = loans
+                .Where(l => BookService.NormalizeSearchText(l.Borrower?.BorrowerType) == normalizedTipo)
+                .ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(carrera))
+        {
+            var normalizedCarrera = BookService.NormalizeSearchText(carrera);
+            loans = loans
+                .Where(l =>
+                {
+                    var major = l.Borrower?.Major ?? string.Empty;
+                    var normMajor = BookService.NormalizeSearchText(major);
+                    var key = ResolveCareerKey(major);
+                    return normMajor.Contains(normalizedCarrera, StringComparison.Ordinal)
+                        || key.Equals(normalizedCarrera, StringComparison.OrdinalIgnoreCase);
+                })
+                .ToList();
+        }
 
         var mappedLoans = loans.Select(l => MapLoanToDto(l, today)).ToList();
 
@@ -110,21 +179,30 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
     public async Task<(CirculationLoanDto? Loan, string? Error, bool IsConflict)> CreateLoanAsync(CreateLoanRequest req)
     {
         var cleanFolio = BookService.NormalizeFolio(req.Folio);
-        if (string.IsNullOrWhiteSpace(cleanFolio) || string.IsNullOrWhiteSpace(req.ControlNumber) || string.IsNullOrWhiteSpace(req.StudentName))
+        if (string.IsNullOrWhiteSpace(cleanFolio) || string.IsNullOrWhiteSpace(req.ControlNumber))
         {
-            return (null, "Folio del libro, Número de Control y Nombre del solicitante son obligatorios.", false);
+            return (null, "Folio del libro y Número de Control (matrícula) son obligatorios.", false);
         }
 
         var control = req.ControlNumber.Trim();
         var now = DateTime.UtcNow;
         var today = DateOnly.FromDateTime(now);
+        var mockStudent = await studentDataProvider.GetByMatriculaAsync(control);
 
-        // Verificar si el estudiante tiene actualmente un bloqueo de inscripción por libro vencido
+        // Verificar si el solicitante existe, si tiene bloqueo o si alcanzó el límite de 3 préstamos activos
         var borrower = await db.Borrowers
             .FirstOrDefaultAsync(b => b.StudentId == control || b.EmployeeId == control || b.InstitutionalId == control);
 
         if (borrower is not null)
         {
+            var activeLoansCount = await db.Loans
+                .CountAsync(l => l.BorrowerId == borrower.Id && l.ReturnDate == null);
+
+            if (activeLoansCount >= MaxActiveLoansPerBorrower)
+            {
+                return (null, "Límite de 3 préstamos alcanzado", false);
+            }
+
             var hasOverdueLoan = await db.Loans
                 .AnyAsync(l => l.BorrowerId == borrower.Id && l.ReturnDate == null && l.DueDate < today);
 
@@ -135,22 +213,34 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
         }
         else
         {
-            var isTeacherOrStaff = !char.IsDigit(control[0])
-                || string.Equals(req.BorrowerType, "Docente", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(req.BorrowerType, "Administrativo", StringComparison.OrdinalIgnoreCase);
+            var resolvedName = !string.IsNullOrWhiteSpace(req.StudentName)
+                ? req.StudentName.Trim()
+                : mockStudent?.Nombre;
 
-            var careerLabel = CareerLabels.TryGetValue(req.CareerKey ?? "sistemas", out var label)
-                ? label
-                : "Ingeniería Informática";
+            if (string.IsNullOrWhiteSpace(resolvedName))
+            {
+                return (null, "Nombre del solicitante no encontrado para la matrícula proporcionada.", false);
+            }
+
+            var resolvedType = !string.IsNullOrWhiteSpace(req.BorrowerType)
+                ? req.BorrowerType.Trim()
+                : (mockStudent?.Tipo ?? (!char.IsDigit(control[0]) ? "Docente" : "Alumno"));
+
+            var isTeacherOrStaff = string.Equals(resolvedType, "Docente", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolvedType, "Administrativo", StringComparison.OrdinalIgnoreCase);
+
+            var careerLabel = !string.IsNullOrWhiteSpace(req.CareerKey)
+                ? (CareerLabels.TryGetValue(req.CareerKey.Trim(), out var label) ? label : req.CareerKey.Trim())
+                : (mockStudent?.Carrera ?? "Ing. Informática");
 
             borrower = new Borrower
             {
-                Name = req.StudentName.Trim(),
+                Name = resolvedName,
                 BorrowerType = isTeacherOrStaff ? "Docente" : "Alumno",
                 StudentId = isTeacherOrStaff ? null : control,
                 EmployeeId = isTeacherOrStaff ? control : null,
                 Major = careerLabel,
-                Semester = isTeacherOrStaff ? null : "Semestre Vigente",
+                Semester = isTeacherOrStaff ? null : (mockStudent?.Semestre ?? "Semestre Vigente"),
                 Time = "Matutino",
                 Gender = "Masculino",
                 Email = $"{control.ToLowerInvariant().Replace("-", "")}@monclova.tecnm.mx",
@@ -193,16 +283,18 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
             return (null, $"El ejemplar '{book.Title}' (Folio {cleanFolio}) tiene estatus '{currentStatusName}' en Inventario y no puede prestarse hasta que su estado sea 'Disponible'.", true);
         }
 
-        book.StatusId = 2; // Prestado
+        book.StatusId = BorrowedBookStatusId; // Prestado
         book.DateUpdate = now;
 
-        // Plazo oficial: 3 días a partir de la fecha de préstamo
+        // Folio anual consecutivo PR-{AÑO}-{0001} y plazo de 3 días hábiles (lunes a viernes)
+        var loanFolio = await GenerateNextLoanFolioAsync(today.Year);
         var loan = new Loan
         {
+            LoanFolio = loanFolio,
             BookId = book.Id,
             BorrowerId = borrower.Id,
             StartDate = today,
-            DueDate = today.AddDays(StandardLoanDays),
+            DueDate = AddBusinessDays(today, StandardLoanBusinessDays),
             ReturnDate = null,
             Responsible = "Lic. Martha Elena Vázquez Torres",
             DateCreate = now,
@@ -267,9 +359,9 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
 
         var now = DateTime.UtcNow;
         var today = DateOnly.FromDateTime(now);
-        // Si ya estaba vencido o por vencer, al renovar se añaden otros 3 días al plazo de entrega
+        // Si ya estaba vencido o por vencer, al renovar se añaden otros 3 días hábiles al plazo de entrega
         var baseDate = loan.DueDate < today ? today : loan.DueDate;
-        loan.DueDate = baseDate.AddDays(RenewalAdditionalDays);
+        loan.DueDate = AddBusinessDays(baseDate, RenewalAdditionalBusinessDays);
         loan.DateUpdate = now;
 
         await db.SaveChangesAsync();
@@ -357,7 +449,8 @@ public sealed class CirculationService(TecNMDbContext db) : ICirculationService
             IsDueToday: isDueToday,
             HasEnrollmentBlock: hasEnrollmentBlock,
             EnrollmentBlockReason: enrollmentBlockReason,
-            DaysOverdue: daysOverdue
+            DaysOverdue: daysOverdue,
+            LoanFolio: loan.LoanFolio ?? string.Empty
         );
     }
 

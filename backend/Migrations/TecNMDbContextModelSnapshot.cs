@@ -491,6 +491,11 @@ namespace TecNM.Api.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("iduserupdate");
 
+                    b.Property<string>("LoanFolio")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("loan_folio");
+
                     b.Property<string>("Responsible")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -510,6 +515,9 @@ namespace TecNM.Api.Migrations
                     b.HasIndex("BookId");
 
                     b.HasIndex("BorrowerId");
+
+                    b.HasIndex("LoanFolio")
+                        .IsUnique();
 
                     b.ToTable("loan", (string)null);
                 });

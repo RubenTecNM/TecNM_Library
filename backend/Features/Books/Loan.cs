@@ -3,6 +3,7 @@ namespace TecNM.Api.Features.Books;
 public class Loan
 {
     public int Id { get; set; }
+    public string? LoanFolio { get; set; }
     public int BookId { get; set; }
     public int BorrowerId { get; set; }
     public DateOnly StartDate { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow);

@@ -4,12 +4,28 @@ namespace TecNM.Api.Features.Circulation;
 
 [ApiController]
 [Route("api/[controller]")]
-public sealed class CirculationController(ICirculationService circulationService) : ControllerBase
+public sealed class CirculationController(
+    ICirculationService circulationService,
+    IStudentDataProvider studentDataProvider) : ControllerBase
 {
-    [HttpGet("loans")]
-    public async Task<ActionResult<CirculationSummaryDto>> GetCirculationSummary()
+    [HttpGet("students/{matricula}")]
+    public async Task<ActionResult<StudentDataDto>> GetStudentByMatricula(string matricula)
     {
-        var summary = await circulationService.GetCirculationSummaryAsync();
+        var student = await studentDataProvider.GetByMatriculaAsync(matricula);
+        if (student is null)
+        {
+            return NotFound(new { message = "Matrícula no encontrada." });
+        }
+
+        return Ok(student);
+    }
+
+    [HttpGet("loans")]
+    public async Task<ActionResult<CirculationSummaryDto>> GetCirculationSummary(
+        [FromQuery] string? tipoUsuario = null,
+        [FromQuery] string? carrera = null)
+    {
+        var summary = await circulationService.GetCirculationSummaryAsync(tipoUsuario, carrera);
         return Ok(summary);
     }
 

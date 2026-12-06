@@ -141,6 +141,8 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.ToTable("loan");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.LoanFolio).HasColumnName("loan_folio").HasMaxLength(20);
+            entity.HasIndex(e => e.LoanFolio).IsUnique();
             entity.Property(e => e.BookId).HasColumnName("book_id");
             entity.Property(e => e.BorrowerId).HasColumnName("borrower_id");
             entity.Property(e => e.StartDate).HasColumnName("startdate").HasColumnType("date");
