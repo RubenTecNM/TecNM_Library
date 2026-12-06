@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using TecNM.Api.Core.Identity;
+using TecNM.Api.Core.RealTime;
 using TecNM.Api.Data;
 using TecNM.Api.Features.Attendance;
 using TecNM.Api.Features.Books;
@@ -80,6 +81,7 @@ builder.Services
         MockBearerAuthenticationHandler.SchemeName,
         null);
 builder.Services.AddAuthorization();
+builder.Services.AddSignalR();
 builder.Services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddScoped<IBookService, BookService>();
 builder.Services.AddScoped<IStudentDataProvider, MockStudentDataProvider>();
@@ -88,7 +90,7 @@ builder.Services.AddScoped<IBooksService, BooksService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddCors(options => options.AddPolicy(FrontendCors, policy =>
-    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 var app = builder.Build();
 
@@ -102,6 +104,7 @@ app.UseSwaggerUI();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+app.MapHub<NotificationHub>("/hubs/notifications");
 app.MapControllers();
 
 app.Run();

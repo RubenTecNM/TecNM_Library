@@ -1,5 +1,7 @@
 using System.Globalization;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using TecNM.Api.Core.RealTime;
 using TecNM.Api.Data;
 using TecNM.Api.Features.Books;
 
@@ -14,7 +16,10 @@ public interface ICirculationService
     Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> RenewLoanAsync(int loanId);
 }
 
-public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider studentDataProvider) : ICirculationService
+public sealed class CirculationService(
+    TecNMDbContext db,
+    IStudentDataProvider studentDataProvider,
+    IHubContext<NotificationHub> hubContext) : ICirculationService
 {
     /// <summary>
     /// Plazo oficial de préstamo y renovación: 3 días hábiles (lunes a viernes).
@@ -377,7 +382,16 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             .AsNoTracking()
             .FirstAsync(l => l.Id == loan.Id);
 
-        return (MapLoanToDto(createdLoan, today), null, false);
+        var dto = MapLoanToDto(createdLoan, today);
+        await hubContext.Clients.All.SendAsync("LoanCreated", new
+        {
+            folio = loan.LoanFolio,
+            libro = book.Title,
+            solicitante = borrower.Name,
+            fechaLimite = loan.DueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        });
+
+        return (dto, null, false);
     }
 
     public async Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> ReturnLoanAsync(int loanId, bool isDamaged = false)
@@ -409,7 +423,17 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         }
 
         await db.SaveChangesAsync();
-        return (MapLoanToDto(loan, today), null, false);
+        var returnedDto = MapLoanToDto(loan, today);
+
+        await hubContext.Clients.All.SendAsync("LoanReturned", new
+        {
+            folio = !string.IsNullOrWhiteSpace(loan.LoanFolio) ? loan.LoanFolio : BookService.NormalizeFolio(loan.Book?.Folio),
+            libro = loan.Book?.Title,
+            estado = returnedDto.ReturnStatus,
+            danado = isDamaged
+        });
+
+        return (returnedDto, null, false);
     }
 
     public async Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> RenewLoanAsync(int loanId)
