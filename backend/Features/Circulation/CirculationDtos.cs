@@ -5,7 +5,10 @@ public record StudentDataDto(
     string Nombre,
     string Carrera,
     string? Semestre,
-    string Tipo
+    string Tipo,
+    string Correo = "",
+    string Turno = "Matutino",
+    int PrestamosActivos = 0
 );
 
 public record CirculationLoanDto(

@@ -8,6 +8,7 @@ using TecNM.Api.Features.Attendance;
 using TecNM.Api.Features.Books;
 using TecNM.Api.Features.Circulation;
 using TecNM.Api.Features.Dashboard;
+using TecNM.Api.Features.RemoteAuth;
 
 const string FrontendCors = "Frontend";
 
@@ -74,6 +75,14 @@ builder.Services.AddSwaggerGen(options =>
         [new OpenApiSecuritySchemeReference(MockBearerAuthenticationHandler.SchemeName, document)] = []
     });
 });
+builder.Services.Configure<RemoteAuthOptions>(
+    configuration.GetSection(RemoteAuthOptions.SectionName));
+builder.Services.AddHttpClient(RemoteAuthService.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
+builder.Services.AddSingleton<LocalSessionService>();
+builder.Services.AddScoped<RemoteAuthService>();
 builder.Services.AddSingleton<IIdentityProvider, MockIdentityProvider>();
 builder.Services
     .AddAuthentication(MockBearerAuthenticationHandler.SchemeName)
@@ -101,9 +110,8 @@ if (!app.Environment.IsDevelopment())
 app.UseCors(FrontendCors);
 app.UseSwagger();
 app.UseSwaggerUI();
-app.UseAuthentication();
-app.UseAuthorization();
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+// Autenticación pausada temporalmente para pruebas libres de módulos
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
 app.MapHub<NotificationHub>("/hubs/notifications");
 app.MapControllers();
 

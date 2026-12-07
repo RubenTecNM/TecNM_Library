@@ -4,6 +4,7 @@ export type LoanState = 'en_tiempo' | 'vence_hoy' | 'vencido' | 'devuelto'
 export interface LoanRecord {
   id: number
   folio: string
+  loanFolio?: string | null
   bookTitle: string
   bookFullTitle: string
   bookSubtitle: string

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import ThemeToggleButton from '../../shared/components/ThemeToggleButton.vue'
 import { useTheme } from '../../shared/composables/useTheme'
 import { useAuthStore } from '../../shared/stores/authStore'
@@ -15,6 +15,7 @@ interface NavItem {
 }
 
 const route = useRoute()
+const router = useRouter()
 const mobileMenuOpen = ref(false)
 const auth = useAuthStore()
 useTheme()
@@ -67,6 +68,12 @@ function isActive(item: NavItem): boolean {
 
 function closeMobileMenu() {
   mobileMenuOpen.value = false
+}
+
+async function handleLogout() {
+  await auth.logout()
+  closeMobileMenu()
+  await router.push('/login')
 }
 
 function handleEscape(event: KeyboardEvent) {
@@ -216,12 +223,17 @@ onBeforeUnmount(() => {
             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
             En línea
           </span>
-          <span
-            class="material-symbols-outlined text-[18px] cursor-pointer hover:text-on-primary transition-colors"
+          <button
+            type="button"
+            class="inline-flex items-center justify-center text-primary-fixed-dim hover:text-on-primary transition-colors cursor-pointer"
             title="Cerrar sesión"
+            aria-label="Cerrar sesión"
+            @click="handleLogout"
           >
-            logout
-          </span>
+            <span class="material-symbols-outlined text-[18px]">
+              logout
+            </span>
+          </button>
         </div>
       </div>
     </aside>

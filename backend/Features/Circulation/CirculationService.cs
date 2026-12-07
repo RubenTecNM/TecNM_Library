@@ -11,6 +11,7 @@ public interface ICirculationService
 {
     Task<CirculationSummaryDto> GetCirculationSummaryAsync(string? tipoUsuario = null, string? carrera = null);
     Task<IReadOnlyList<CirculationLoanDto>> SearchActiveLoansAsync(string search, string? tipoUsuario = null, string? carrera = null);
+    Task<StudentDataDto?> LookupBorrowerAsync(string query);
     Task<(CirculationLoanDto? Loan, string? Error, bool IsConflict)> CreateLoanAsync(CreateLoanRequest req);
     Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> ReturnLoanAsync(int loanId, bool isDamaged = false);
     Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> RenewLoanAsync(int loanId);
@@ -63,14 +64,14 @@ public sealed class CirculationService(
         foreach (var folio in yearFolios)
         {
             var suffix = folio[prefix.Length..];
-            if (int.TryParse(suffix, NumberStyles.Integer, CultureInfo.InvariantCulture, out var num)
+            if (int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var num)
                 && num > maxConsecutive)
             {
                 maxConsecutive = num;
             }
         }
 
-        return $"{prefix}{(maxConsecutive + 1):D4}";
+        return $"{prefix}{(maxConsecutive + 1).ToString("D4", CultureInfo.InvariantCulture)}";
     }
 
     private static readonly Dictionary<string, string> CareerLabels = new(StringComparer.OrdinalIgnoreCase)
@@ -147,6 +148,67 @@ public sealed class CirculationService(
             .ToList();
 
         return matched;
+    }
+
+    public async Task<StudentDataDto?> LookupBorrowerAsync(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return null;
+        }
+
+        var clean = query.Trim();
+        var norm = BookService.NormalizeSearchText(clean);
+
+        var borrowers = await db.Borrowers
+            .AsNoTracking()
+            .ToListAsync();
+
+        var dbBorrower = borrowers.FirstOrDefault(b =>
+            string.Equals(b.StudentId, clean, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.EmployeeId, clean, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.InstitutionalId, clean, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.Email, clean, StringComparison.OrdinalIgnoreCase)
+            || BookService.NormalizeSearchText(b.Name).Contains(norm, StringComparison.Ordinal));
+
+        if (dbBorrower is not null)
+        {
+            var activeLoansCount = await db.Loans
+                .CountAsync(l => l.BorrowerId == dbBorrower.Id && l.ReturnDate == null);
+
+            var idCode = dbBorrower.InstitutionalId ?? dbBorrower.StudentId ?? dbBorrower.EmployeeId ?? clean;
+            var email = !string.IsNullOrWhiteSpace(dbBorrower.Email)
+                ? dbBorrower.Email
+                : $"{idCode.ToLowerInvariant().Replace(" ", "")}@monclova.tecnm.mx";
+
+            return new StudentDataDto(
+                Matricula: idCode,
+                Nombre: dbBorrower.Name,
+                Carrera: dbBorrower.Major ?? "Personal Institucional",
+                Semestre: dbBorrower.Semester ?? "N/A",
+                Tipo: dbBorrower.BorrowerType,
+                Correo: email,
+                Turno: dbBorrower.Time ?? "Matutino",
+                PrestamosActivos: activeLoansCount
+            );
+        }
+
+        var mockResult = await studentDataProvider.SearchAsync(clean);
+        if (mockResult is null)
+        {
+            return null;
+        }
+
+        var mockBorrower = borrowers.FirstOrDefault(b =>
+            string.Equals(b.StudentId, mockResult.Matricula, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.EmployeeId, mockResult.Matricula, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.InstitutionalId, mockResult.Matricula, StringComparison.OrdinalIgnoreCase));
+
+        var mockActive = mockBorrower is not null
+            ? await db.Loans.CountAsync(l => l.BorrowerId == mockBorrower.Id && l.ReturnDate == null)
+            : mockResult.PrestamosActivos;
+
+        return mockResult with { PrestamosActivos = mockActive };
     }
 
     public async Task<CirculationSummaryDto> GetCirculationSummaryAsync(
@@ -250,6 +312,13 @@ public sealed class CirculationService(
 
     public async Task<(CirculationLoanDto? Loan, string? Error, bool IsConflict)> CreateLoanAsync(CreateLoanRequest req)
     {
+        var now = DateTime.UtcNow;
+        var today = DateOnly.FromDateTime(now);
+        if (today.DayOfWeek == DayOfWeek.Sunday)
+        {
+            return (null, "No se pueden registrar préstamos los domingos", false);
+        }
+
         var cleanFolio = BookService.NormalizeFolio(req.Folio);
         if (string.IsNullOrWhiteSpace(cleanFolio) || string.IsNullOrWhiteSpace(req.ControlNumber))
         {
@@ -257,8 +326,6 @@ public sealed class CirculationService(
         }
 
         var control = req.ControlNumber.Trim();
-        var now = DateTime.UtcNow;
-        var today = DateOnly.FromDateTime(now);
         var mockStudent = await studentDataProvider.GetByMatriculaAsync(control);
 
         // Verificar si el solicitante existe, si tiene bloqueo o si alcanzó el límite de 3 préstamos activos
@@ -299,7 +366,17 @@ public sealed class CirculationService(
                 : (mockStudent?.Tipo ?? (!char.IsDigit(control[0]) ? "Docente" : "Alumno"));
 
             var isTeacherOrStaff = string.Equals(resolvedType, "Docente", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(resolvedType, "Administrativo", StringComparison.OrdinalIgnoreCase);
+                || string.Equals(resolvedType, "Administrativo", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolvedType, "Directivo", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolvedType, "Intendencia", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(resolvedType, "Personal", StringComparison.OrdinalIgnoreCase);
+
+            var normalizedDbBorrowerType = resolvedType switch
+            {
+                _ when string.Equals(resolvedType, "Administrativo", StringComparison.OrdinalIgnoreCase) => "Administrativo",
+                _ when isTeacherOrStaff => "Docente",
+                _ => "Alumno"
+            };
 
             var careerLabel = !string.IsNullOrWhiteSpace(req.CareerKey)
                 ? (CareerLabels.TryGetValue(req.CareerKey.Trim(), out var label) ? label : req.CareerKey.Trim())
@@ -308,14 +385,16 @@ public sealed class CirculationService(
             borrower = new Borrower
             {
                 Name = resolvedName,
-                BorrowerType = isTeacherOrStaff ? "Docente" : "Alumno",
+                BorrowerType = normalizedDbBorrowerType,
                 StudentId = isTeacherOrStaff ? null : control,
                 EmployeeId = isTeacherOrStaff ? control : null,
                 Major = careerLabel,
                 Semester = isTeacherOrStaff ? null : (mockStudent?.Semestre ?? "Semestre Vigente"),
-                Time = "Matutino",
+                Time = mockStudent?.Turno ?? "Matutino",
                 Gender = "Masculino",
-                Email = $"{control.ToLowerInvariant().Replace("-", "")}@monclova.tecnm.mx",
+                Email = !string.IsNullOrWhiteSpace(mockStudent?.Correo)
+                    ? mockStudent.Correo
+                    : $"{control.ToLowerInvariant().Replace("-", "")}@monclova.tecnm.mx",
                 RoleId = 3,
                 DateCreate = now,
                 IdStatus = true
