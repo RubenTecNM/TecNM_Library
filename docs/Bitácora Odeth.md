@@ -949,6 +949,34 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
 - **`frontend/src/app/layouts/MainLayout.vue` y `router/index.ts`:** selector temporal de rol en el pie del menú lateral, filtrado dinámico de `navItems` por rol y guard `router.beforeEach` para restringir rutas según el rol activo.
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
+---
+
+## Entrada 42 — Vista exclusiva de Administrador: **Panel de control** (`AdminPanelView.vue`)
+
+**Fecha:** 2026-12-06  
+**Alcance:** Frontend (`AdminPanelView.vue`, `useMockAuth.ts`, `MainLayout.vue`, `router/index.ts`).
+
+### Qué se creó y modificó
+- **`frontend/src/modules/admin/views/AdminPanelView.vue`:** nueva vista con `<InstitutionalHeader />` superior y la identidad visual TecNM (compatible con modo claro y oscuro):
+  - 4 tarjetas KPI (*Total de Usuarios*, *Lectores Activos*, *Bibliotecarios*, *Administradores del Sistema*).
+  - Formulario *Crear Nuevo Usuario y Asignar Rol* con tarjetas de rol (`Lector`, `Bibliotecario`, `Admin`) y panel *Reportes y Auditoría* (PDF y descarga CSV/Excel).
+  - *Directorio de Usuarios del Sistema y Roles Asignados* con búsqueda, filtros por rol, cambio de rol, suspensión/reactivación y paginación.
+- **`useMockAuth.ts`, `MainLayout.vue` y `router/index.ts`:** se agregó la ruta `/admin` y el elemento **Panel de control** sin alterar el aspecto de la barra de navegación; el rol `Admin` ahora accede exclusivamente a `/admin`.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
+---
+
+## Entrada 43 — Modo solo lectura en **Inventario** para el rol **Lector** (`InventoryView.vue`)
+
+**Fecha:** 2026-12-06  
+**Alcance:** Frontend (`frontend/src/modules/inventory/views/InventoryView.vue`).
+
+### Qué se modificó
+- **`InventoryView.vue`:** se conectó `useMockAuth()` (`isReader = activeRole === 'student'`) para ocultar en el rol **Lector**:
+  - La barra de acciones (`+ Registrar Nuevo Ejemplar`, `+ Registrar Estante`, `+ Registrar Temas`).
+  - La sección *Acciones del Ejemplar* dentro del modal *Ver Ficha* (*Cambiar Estado*, *Editar Ficha*, *Dar de Baja*).
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
 
 
 

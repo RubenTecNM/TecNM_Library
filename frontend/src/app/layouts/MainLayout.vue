@@ -50,6 +50,12 @@ const navItems: NavItem[] = [
     to: '/dashboard',
     routeName: 'dashboard',
   },
+  {
+    label: 'Panel de control',
+    icon: 'admin_panel_settings',
+    to: '/admin',
+    routeName: 'admin',
+  },
 ]
 
 const visibleNavItems = computed(() =>

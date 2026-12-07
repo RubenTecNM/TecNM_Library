@@ -27,6 +27,12 @@ const router = createRouter({
         },
         ...attendanceRoutes,
         ...dashboardRoutes,
+        {
+          path: 'admin',
+          name: 'admin',
+          component: () => import('../../modules/admin/views/AdminPanelView.vue'),
+          meta: { title: 'Panel de control' },
+        },
       ],
     },
     {

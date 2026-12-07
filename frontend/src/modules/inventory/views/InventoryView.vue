@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useMockAuth } from '../../../shared/composables/useMockAuth'
 import {
   createBook,
   createShelf,
@@ -22,6 +23,9 @@ import type {
   MetricsSummary,
   StatusMeta,
 } from '../types/inventory'
+
+const { activeRole } = useMockAuth()
+const isReader = computed(() => activeRole.value === 'student')
 
 const STATUS_META: Record<BookStatusKey, StatusMeta> = {
   disponible: {
@@ -1691,8 +1695,8 @@ onBeforeUnmount(() => {
         <!-- Main Content & Catalog -->
         <section class="w-full px-4 sm:px-8 py-5">
           <div class="max-w-[1720px] mx-auto flex flex-col gap-5">
-            <!-- Action Bar: 3 Primary Buttons -->
-            <div class="inventory-actions-grid w-full">
+            <!-- Action Bar: 3 Primary Buttons (oculto para rol Lector) -->
+            <div v-if="!isReader" class="inventory-actions-grid w-full">
               <button
                 type="button"
                 class="h-11 px-5 bg-[#1B396A] hover:bg-[#244B88] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]"
@@ -2054,7 +2058,7 @@ onBeforeUnmount(() => {
                 </span>
               </div>
 
-              <div class="flex flex-col gap-2 pt-1">
+              <div v-if="!isReader" class="flex flex-col gap-2 pt-1">
                 <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   Acciones del Ejemplar:
                 </span>
