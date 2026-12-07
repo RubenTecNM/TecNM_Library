@@ -5,7 +5,10 @@ public record StudentDataDto(
     string Nombre,
     string Carrera,
     string? Semestre,
-    string Tipo
+    string Tipo,
+    string Correo = "",
+    string Turno = "Matutino",
+    int PrestamosActivos = 0
 );
 
 public record CirculationLoanDto(
@@ -33,7 +36,10 @@ public record CirculationLoanDto(
     int DaysOverdue,
     string LoanFolio = "",
     string? ReturnStatus = null,
-    int BookStatusId = 0
+    int BookStatusId = 0,
+    string? ShelfName = null,
+    string? Dewey = null,
+    string? Cutter = null
 );
 
 public record BlockedStudentAlertDto(

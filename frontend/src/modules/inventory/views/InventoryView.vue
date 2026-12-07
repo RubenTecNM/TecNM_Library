@@ -513,6 +513,7 @@ const temaNombre = ref('')
 const temaError = ref('')
 const statusError = ref('')
 const editError = ref('')
+const newBookError = ref('')
 const bajaMotivo = ref('')
 
 const DEFAULT_SHELVES: string[] = Array.from({ length: 8 }, (_, rIdx) =>
@@ -567,14 +568,14 @@ const nextConsecutiveShelfCode = computed<string>(() => {
 async function fetchShelves() {
   try {
     const apiShelves = await getShelves()
-    const merged = new Set<string>(availableShelves.value.map(cleanShelfCode))
+    const fromApi = new Set<string>()
     for (const item of apiShelves) {
       const code = cleanShelfCode(item?.name ?? '')
       if (code) {
-        merged.add(code)
+        fromApi.add(code)
       }
     }
-    availableShelves.value = Array.from(merged).sort(compareShelves)
+    availableShelves.value = Array.from(fromApi).sort(compareShelves)
   } catch {
     // Mantiene la lista local ordenada si el backend no responde
   }
@@ -596,10 +597,12 @@ const DEFAULT_TOPICS = [
 
 const availableTopics = ref<string[]>([...DEFAULT_TOPICS])
 const recentTopicChips = ref<string[]>([])
+const apiTopicCatalog = ref<{ id: number; name: string }[]>([])
 
 async function fetchTopics() {
   try {
     const apiTopics = await getTopics()
+    apiTopicCatalog.value = apiTopics
     const recent: string[] = []
     const seenRecent = new Set<string>()
     for (const item of [...apiTopics].sort((a, b) => b.id - a.id)) {
@@ -614,13 +617,14 @@ async function fetchTopics() {
     }
     recentTopicChips.value = recent
 
-    const merged = new Set<string>(availableTopics.value)
-    for (const item of apiTopics) {
-      if (item?.name?.trim()) {
-        merged.add(item.name.trim())
-      }
-    }
-    availableTopics.value = Array.from(merged).sort((a, b) => a.localeCompare(b, 'es-MX'))
+    const apiNames = Array.from(
+      new Set(
+        apiTopics
+          .map((item) => item?.name?.trim() ?? '')
+          .filter((name) => Boolean(name)),
+      ),
+    )
+    availableTopics.value = apiNames.sort((a, b) => a.localeCompare(b, 'es-MX'))
   } catch {
     // Mantiene la lista local de temas si el backend no responde
   }
@@ -1233,20 +1237,147 @@ async function assignUniqueNextFolio() {
 }
 
 function openNewBookModal() {
+  newBookError.value = ''
   newBookForm.value = createEmptyNewBookForm()
   showNewBookModal.value = true
   void assignUniqueNextFolio()
 }
 
 function closeNewBookModal() {
+  newBookError.value = ''
   showNewBookModal.value = false
+}
+
+function formatIsbn13(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 13)
+  const parts: string[] = []
+  if (digits.length > 0) parts.push(digits.slice(0, 3))
+  if (digits.length > 3) parts.push(digits.slice(3, 5))
+  if (digits.length > 5) parts.push(digits.slice(5, 10))
+  if (digits.length > 10) parts.push(digits.slice(10, 12))
+  if (digits.length > 12) parts.push(digits.slice(12, 13))
+  return parts.join('-')
+}
+
+function onIsbnKeydown(event: KeyboardEvent) {
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const allowedKeys = ['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter']
+  if (allowedKeys.includes(event.key)) return
+  if (!/^\d$/.test(event.key)) {
+    event.preventDefault()
+    return
+  }
+  const input = event.target as HTMLInputElement
+  const hasSelection = (input.selectionStart ?? 0) !== (input.selectionEnd ?? 0)
+  const currentDigits = newBookForm.value.isbn.replace(/\D/g, '')
+  if (currentDigits.length >= 13 && !hasSelection) {
+    event.preventDefault()
+  }
+}
+
+function onIsbnInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  const formatted = formatIsbn13(input.value)
+  newBookForm.value.isbn = formatted
+  if (input.value !== formatted) {
+    input.value = formatted
+  }
+  newBookError.value = ''
+}
+
+function onDeweyInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  const cleaned = input.value.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)
+  newBookForm.value.dewey = cleaned
+  if (input.value !== cleaned) {
+    input.value = cleaned
+  }
+  newBookError.value = ''
+}
+
+function onCutterInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  const cleaned = input.value.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)
+  newBookForm.value.cutter = cleaned
+  if (input.value !== cleaned) {
+    input.value = cleaned
+  }
+  newBookError.value = ''
+}
+
+async function resolveTopicId(topicName: string): Promise<number> {
+  if (apiTopicCatalog.value.length === 0) {
+    try {
+      apiTopicCatalog.value = await getTopics()
+    } catch {
+      // Mantiene fallback si el backend no responde
+    }
+  }
+  const normalizedTarget = normalizeOfflineText(topicName)
+  let match = apiTopicCatalog.value.find(
+    (t) => normalizeOfflineText(t.name) === normalizedTarget,
+  )
+  if (match) return match.id
+
+  if (topicName.trim()) {
+    try {
+      const created = await createTopic(topicName.trim())
+      if (created?.id) {
+        apiTopicCatalog.value = [...apiTopicCatalog.value, created]
+        void fetchTopics()
+        return created.id
+      }
+    } catch {
+      try {
+        apiTopicCatalog.value = await getTopics()
+        match = apiTopicCatalog.value.find(
+          (t) => normalizeOfflineText(t.name) === normalizedTarget,
+        )
+        if (match) return match.id
+      } catch {
+        // Mantiene fallback
+      }
+    }
+  }
+
+  return apiTopicCatalog.value[0]?.id ?? 1
 }
 
 async function saveNewBook(keepOpen = false) {
   if (isSubmitting.value) return
+  newBookError.value = ''
+
   const title = newBookForm.value.title.trim()
   const author = newBookForm.value.author.trim()
   if (!title || !author) return
+
+  const isbnDigits = newBookForm.value.isbn.replace(/\D/g, '')
+  if (isbnDigits.length !== 13) {
+    newBookError.value = 'El ISBN debe contener exactamente 13 dígitos numéricos.'
+    return
+  }
+
+  const estanteStr = newBookForm.value.estantePart.trim()
+  const columnaStr = newBookForm.value.columnaPart.trim()
+  const nivelStr = newBookForm.value.nivelPart.trim()
+  if (!estanteStr || !columnaStr || !nivelStr) {
+    newBookError.value = 'La posición seleccionada no existe'
+    return
+  }
+
+  const shelf = `${estanteStr}.${columnaStr}.${nivelStr}`
+  const shelfExists = availableShelves.value.some((s) => cleanShelfCode(s) === shelf)
+  if (!shelfExists) {
+    newBookError.value = 'La posición seleccionada no existe'
+    return
+  }
+
+  const dewey = newBookForm.value.dewey.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)
+  const cutter = newBookForm.value.cutter.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)
+  if (!dewey || !cutter) {
+    newBookError.value = 'La Clasificación Dewey y la Clave Cutter son obligatorias (máximo 10 caracteres alfanuméricos).'
+    return
+  }
 
   isSubmitting.value = true
   searchError.value = ''
@@ -1261,33 +1392,27 @@ async function saveNewBook(keepOpen = false) {
       folio = computeNextLocalConsecutiveFolio()
     }
 
-    const dewey = newBookForm.value.dewey.trim() || 'QA303.2'
-    const cutter = newBookForm.value.cutter.trim() || '.S74 2025'
-    const composedShelf =
-      newBookForm.value.estantePart && newBookForm.value.columnaPart && newBookForm.value.nivelPart
-        ? `${newBookForm.value.estantePart}.${newBookForm.value.columnaPart}.${newBookForm.value.nivelPart}`
-        : newBookForm.value.shelf.trim()
-    const shelf = composedShelf || '1.1.1'
     const selectedTopic = newBookForm.value.topic.trim() || availableTopics.value[0] || 'Ingeniería de Software'
     const parsedTopics = selectedTopic ? [selectedTopic] : []
-    const isbnText = newBookForm.value.isbn.trim()
+    const isbnFormatted = formatIsbn13(isbnDigits)
     const rawNote = newBookForm.value.note.trim()
     const note =
-      rawNote && isbnText
-        ? `${rawNote} • ISBN: ${isbnText}`
-        : rawNote || (isbnText ? `ISBN: ${isbnText}` : 'Nuevo ingreso • Acervo TecNM Monclova')
+      rawNote && isbnFormatted
+        ? `${rawNote} • ISBN: ${isbnFormatted}`
+        : rawNote || `ISBN: ${isbnFormatted}`
     const availability = availabilityByStatus(status)
     const style = DEFAULT_COVER_STYLES[books.value.length % DEFAULT_COVER_STYLES.length]
 
+    const estanteNumber = Number.parseInt(estanteStr, 10)
+    const columnNumber = Number.parseInt(columnaStr, 10)
+    const levelNumber = Number.parseInt(nivelStr, 10)
+    const initialStatus: 'Disponible' | 'En Catálogo' = status === 'catalogo' ? 'En Catálogo' : 'Disponible'
+    const topicId = await resolveTopicId(selectedTopic)
+
     let createdId = Math.max(0, ...books.value.map((b) => b.id)) + 1
+    let createdShelfId = 1
 
     try {
-      const isbnDigits = isbnText.replace(/\D/g, '').padEnd(13, '0').slice(0, 13)
-      const [estPart, colPart, lvlPart] = shelf.split('.')
-      const estanteNumber = Math.max(1, Number.parseInt(estPart || '1', 10) || 1)
-      const columnNumber = Math.max(1, Number.parseInt(colPart || '1', 10) || 1)
-      const levelNumber = Math.max(1, Number.parseInt(lvlPart || '1', 10) || 1)
-      const initialStatus = status === 'catalogo' ? 'En Catálogo' : 'Disponible'
       const created = await createBook({
         title,
         author,
@@ -1300,9 +1425,8 @@ async function saveNewBook(keepOpen = false) {
         estanteNumber,
         columnNumber,
         levelNumber,
-        topicId: 1,
+        topicId,
         statusId,
-        shelfId: 1,
         shelfName: shelf,
         topics: parsedTopics,
       })
@@ -1312,9 +1436,21 @@ async function saveNewBook(keepOpen = false) {
       if (created?.folio) {
         folio = normalizeFolioValue(created.folio)
       }
+      if (created?.shelfId) {
+        createdShelfId = Number(created.shelfId)
+      }
       void fetchMetrics()
-    } catch {
-      // Mantiene el alta local si el backend no responde
+    } catch (error) {
+      if (axios.isAxiosError(error) && (error.response?.status === 400 || error.response?.status === 409)) {
+        const data = error.response.data as { message?: string; errors?: Record<string, string[]> } | undefined
+        const validationMsg = data?.errors
+          ? Object.values(data.errors).flat().find(Boolean)
+          : undefined
+        newBookError.value = data?.message || validationMsg || 'No se pudo registrar el ejemplar.'
+        return
+      }
+      newBookError.value = 'No se pudo registrar el ejemplar en el servidor. Intenta de nuevo.'
+      return
     }
 
     const createdBook: BookItem = {
@@ -1326,7 +1462,7 @@ async function saveNewBook(keepOpen = false) {
       dewey,
       cutter,
       shelf,
-      shelfId: 1,
+      shelfId: createdShelfId,
       status,
       available: availability.text,
       barWidth: availability.width,
@@ -1410,7 +1546,7 @@ async function saveNewEstante() {
     if (!availableShelves.value.includes(normalizedCode)) {
       availableShelves.value = [...availableShelves.value, normalizedCode].sort(compareShelves)
     }
-    void fetchShelves()
+    await fetchShelves()
     showEstanteModal.value = false
     feedbackMessage.value = `Estante "${normalizedCode}" registrado y ordenado en el selector de estantes.`
   } finally {
@@ -2592,13 +2728,20 @@ onBeforeUnmount(() => {
                   />
                 </div>
                 <div>
-                  <label class="block font-bold text-[#1E293B] mb-1" for="nuevoIsbnInput">ISBN (10 o 13):</label>
+                  <label class="block font-bold text-[#1E293B] mb-1" for="nuevoIsbnInput">
+                    ISBN (13 dígitos): <span class="text-rose-600">*</span>
+                  </label>
                   <input
                     id="nuevoIsbnInput"
-                    v-model="newBookForm.isbn"
+                    :value="newBookForm.isbn"
                     class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-mono focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
-                    placeholder="Ej. 978-607-481-890-1"
+                    inputmode="numeric"
+                    maxlength="17"
+                    placeholder="Ej. 978-60-74818-90-1"
+                    required
                     type="text"
+                    @keydown="onIsbnKeydown"
+                    @input="onIsbnInput"
                   />
                 </div>
                 <div>
@@ -2684,9 +2827,10 @@ onBeforeUnmount(() => {
                         v-model="newBookForm.estantePart"
                         class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
                         required
+                        @change="newBookError = ''"
                       >
                         <option value="" disabled>Seleccionar estante...</option>
-                        <option v-for="n in 9" :key="n" :value="String(n)">Estante {{ n }}</option>
+                        <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
                       </select>
                       <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
                         <span class="material-symbols-outlined text-base">expand_more</span>
@@ -2703,14 +2847,10 @@ onBeforeUnmount(() => {
                         v-model="newBookForm.columnaPart"
                         class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
                         required
+                        @change="newBookError = ''"
                       >
                         <option value="" disabled>Seleccionar columna...</option>
-                        <option value="1">Columna 1</option>
-                        <option value="2">Columna 2</option>
-                        <option value="3">Columna 3</option>
-                        <option value="4">Columna 4</option>
-                        <option value="A">Columna A</option>
-                        <option value="B">Columna B</option>
+                        <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
                       </select>
                       <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
                         <span class="material-symbols-outlined text-base">expand_more</span>
@@ -2727,9 +2867,10 @@ onBeforeUnmount(() => {
                         v-model="newBookForm.nivelPart"
                         class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
                         required
+                        @change="newBookError = ''"
                       >
                         <option value="" disabled>Seleccionar nivel...</option>
-                        <option v-for="n in 5" :key="n" :value="String(n)">Nivel / Balda {{ n }}</option>
+                        <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
                       </select>
                       <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
                         <span class="material-symbols-outlined text-base">expand_more</span>
@@ -2745,11 +2886,13 @@ onBeforeUnmount(() => {
                     </label>
                     <input
                       id="newDewey"
-                      v-model="newBookForm.dewey"
+                      :value="newBookForm.dewey"
                       class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-mono font-bold focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
-                      placeholder="Ej. TK5105.5"
+                      maxlength="10"
+                      placeholder="Ej. TK51055"
                       required
                       type="text"
+                      @input="onDeweyInput"
                     />
                   </div>
                   <div>
@@ -2758,11 +2901,13 @@ onBeforeUnmount(() => {
                     </label>
                     <input
                       id="newCutter"
-                      v-model="newBookForm.cutter"
+                      :value="newBookForm.cutter"
                       class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-mono font-bold focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
-                      placeholder="Ej. .T36 2024"
+                      maxlength="10"
+                      placeholder="Ej. T362024"
                       required
                       type="text"
+                      @input="onCutterInput"
                     />
                   </div>
                 </div>
@@ -2794,6 +2939,15 @@ onBeforeUnmount(() => {
                   </label>
                 </div>
               </div>
+
+              <p
+                v-if="newBookError"
+                class="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
+                role="alert"
+              >
+                <span class="material-symbols-outlined text-sm text-rose-600">error</span>
+                <span>{{ newBookError }}</span>
+              </p>
 
               <div class="pt-3 border-t border-[#E2E8F0] flex items-center justify-end gap-2.5 mt-1">
                 <button
@@ -2862,7 +3016,7 @@ onBeforeUnmount(() => {
                       @change="estanteError = ''"
                     >
                       <option value="" disabled>Seleccionar estante...</option>
-                      <option v-for="n in 9" :key="n" :value="String(n)">Estante {{ n }}</option>
+                      <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
                     </select>
                     <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
                       <span class="material-symbols-outlined text-base">expand_more</span>
@@ -2883,12 +3037,7 @@ onBeforeUnmount(() => {
                       @change="estanteError = ''"
                     >
                       <option value="" disabled>Seleccionar columna...</option>
-                      <option value="1">Columna 1</option>
-                      <option value="2">Columna 2</option>
-                      <option value="3">Columna 3</option>
-                      <option value="4">Columna 4</option>
-                      <option value="A">Columna A</option>
-                      <option value="B">Columna B</option>
+                      <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
                     </select>
                     <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
                       <span class="material-symbols-outlined text-base">expand_more</span>
@@ -2909,7 +3058,7 @@ onBeforeUnmount(() => {
                       @change="estanteError = ''"
                     >
                       <option value="" disabled>Seleccionar nivel...</option>
-                      <option v-for="n in 5" :key="n" :value="String(n)">Nivel / Balda {{ n }}</option>
+                      <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
                     </select>
                     <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
                       <span class="material-symbols-outlined text-base">expand_more</span>

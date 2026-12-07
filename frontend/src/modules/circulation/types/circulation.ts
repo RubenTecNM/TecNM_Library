@@ -4,15 +4,20 @@ export type LoanState = 'en_tiempo' | 'vence_hoy' | 'vencido' | 'devuelto'
 export interface LoanRecord {
   id: number
   folio: string
+  loanFolio?: string | null
   bookTitle: string
   bookFullTitle: string
   bookSubtitle: string
+  shelfName?: string | null
+  dewey?: string | null
+  cutter?: string | null
   studentName: string
   controlNumber: string
   careerKey: string
   careerLabel: string
   loanDate: string
   dueDate: string
+  returnDate?: string | null
   state: LoanState
   statusText: string
   isOverdue: boolean

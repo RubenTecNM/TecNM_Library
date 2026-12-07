@@ -7,6 +7,7 @@ namespace TecNM.Api.Features.Circulation;
 
 public interface ICirculationService
 {
+    Task<StudentDataDto?> LookupBorrowerAsync(string query);
     Task<CirculationSummaryDto> GetCirculationSummaryAsync(string? tipoUsuario = null, string? carrera = null);
     Task<IReadOnlyList<CirculationLoanDto>> SearchActiveLoansAsync(string search, string? tipoUsuario = null, string? carrera = null);
     Task<(CirculationLoanDto? Loan, string? Error, bool IsConflict)> CreateLoanAsync(CreateLoanRequest req);
@@ -80,6 +81,95 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         ["electronica"] = "Ing. Electrónica",
     };
 
+    public async Task<StudentDataDto?> LookupBorrowerAsync(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return null;
+        }
+
+        var clean = query.Trim();
+        var normalizedQuery = BookService.NormalizeSearchText(clean);
+        var tokens = normalizedQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        var borrowers = await db.Borrowers
+            .AsNoTracking()
+            .ToListAsync();
+
+        // 1. Coincidencia exacta en BD por Matrícula, Número de Empleado, InstitutionalId o Correo
+        var matchedBorrower = borrowers.FirstOrDefault(b =>
+            string.Equals(b.StudentId, clean, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.EmployeeId, clean, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.InstitutionalId, clean, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.Email, clean, StringComparison.OrdinalIgnoreCase));
+
+        // 2. Coincidencia parcial en BD por IDs, Correo, Nombre o Apellidos
+        matchedBorrower ??= borrowers.FirstOrDefault(b =>
+        {
+            if ((!string.IsNullOrWhiteSpace(b.StudentId) && b.StudentId.Contains(clean, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrWhiteSpace(b.EmployeeId) && b.EmployeeId.Contains(clean, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrWhiteSpace(b.InstitutionalId) && b.InstitutionalId.Contains(clean, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrWhiteSpace(b.Email) && b.Email.Contains(clean, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            var normalizedName = BookService.NormalizeSearchText(b.Name);
+            if (normalizedName.Contains(normalizedQuery, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return tokens.Length > 1 && tokens.All(token => normalizedName.Contains(token, StringComparison.Ordinal));
+        });
+
+        if (matchedBorrower is not null)
+        {
+            var activeLoansCount = await db.Loans
+                .CountAsync(l => l.BorrowerId == matchedBorrower.Id && l.ReturnDate == null);
+
+            var matricula = matchedBorrower.InstitutionalId
+                ?? matchedBorrower.StudentId
+                ?? matchedBorrower.EmployeeId
+                ?? string.Empty;
+
+            return new StudentDataDto(
+                Matricula: matricula,
+                Nombre: matchedBorrower.Name,
+                Carrera: matchedBorrower.Major ?? "Sin asignar",
+                Semestre: matchedBorrower.Semester,
+                Tipo: matchedBorrower.BorrowerType,
+                Correo: matchedBorrower.Email ?? string.Empty,
+                Turno: matchedBorrower.Time ?? "Matutino",
+                PrestamosActivos: activeLoansCount
+            );
+        }
+
+        // 3. Fallback al proveedor institucional (Alumnos + Personal Institucional)
+        var providerMatch = await studentDataProvider.SearchAsync(clean);
+        if (providerMatch is null)
+        {
+            return null;
+        }
+
+        var existingByProviderId = borrowers.FirstOrDefault(b =>
+            string.Equals(b.StudentId, providerMatch.Matricula, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.EmployeeId, providerMatch.Matricula, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(b.InstitutionalId, providerMatch.Matricula, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(providerMatch.Correo)
+                && string.Equals(b.Email, providerMatch.Correo, StringComparison.OrdinalIgnoreCase)));
+
+        if (existingByProviderId is not null)
+        {
+            var activeLoansCount = await db.Loans
+                .CountAsync(l => l.BorrowerId == existingByProviderId.Id && l.ReturnDate == null);
+
+            return providerMatch with { PrestamosActivos = activeLoansCount };
+        }
+
+        return providerMatch;
+    }
+
     public async Task<IReadOnlyList<CirculationLoanDto>> SearchActiveLoansAsync(
         string search,
         string? tipoUsuario = null,
@@ -91,6 +181,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
 
         var activeLoans = await db.Loans
             .Include(l => l.Book)
+                .ThenInclude(b => b!.Shelf)
             .Include(l => l.Borrower)
             .AsNoTracking()
             .Where(l => l.ReturnDate == null)
@@ -152,6 +243,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         var today = DateOnly.FromDateTime(now);
         var loans = await db.Loans
             .Include(l => l.Book)
+                .ThenInclude(b => b!.Shelf)
             .Include(l => l.Borrower)
             .AsNoTracking()
             .OrderByDescending(l => l.StartDate)
@@ -254,7 +346,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         var control = req.ControlNumber.Trim();
         var now = DateTime.UtcNow;
         var today = DateOnly.FromDateTime(now);
-        var mockStudent = await studentDataProvider.GetByMatriculaAsync(control);
+        var mockStudent = await studentDataProvider.SearchAsync(control);
 
         // Verificar si el solicitante existe, si tiene bloqueo o si alcanzó el límite de 3 préstamos activos
         var borrower = await db.Borrowers
@@ -289,28 +381,35 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
                 return (null, "Nombre del solicitante no encontrado para la matrícula proporcionada.", false);
             }
 
-            var resolvedType = !string.IsNullOrWhiteSpace(req.BorrowerType)
+            var rawType = !string.IsNullOrWhiteSpace(req.BorrowerType)
                 ? req.BorrowerType.Trim()
-                : (mockStudent?.Tipo ?? (!char.IsDigit(control[0]) ? "Docente" : "Alumno"));
+                : mockStudent?.Tipo;
 
-            var isTeacherOrStaff = string.Equals(resolvedType, "Docente", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(resolvedType, "Administrativo", StringComparison.OrdinalIgnoreCase);
+            var (dbBorrowerType, isStaff) = ResolveDbBorrowerType(rawType, control);
 
             var careerLabel = !string.IsNullOrWhiteSpace(req.CareerKey)
                 ? (CareerLabels.TryGetValue(req.CareerKey.Trim(), out var label) ? label : req.CareerKey.Trim())
-                : (mockStudent?.Carrera ?? "Ing. Informática");
+                : (mockStudent?.Carrera ?? (isStaff ? "Personal Institucional" : "Ing. Informática"));
+
+            var resolvedEmail = !string.IsNullOrWhiteSpace(mockStudent?.Correo)
+                ? mockStudent.Correo
+                : $"{control.ToLowerInvariant().Replace("-", "")}@monclova.tecnm.mx";
+
+            var resolvedShift = !string.IsNullOrWhiteSpace(mockStudent?.Turno)
+                ? mockStudent.Turno
+                : "Matutino";
 
             borrower = new Borrower
             {
                 Name = resolvedName,
-                BorrowerType = isTeacherOrStaff ? "Docente" : "Alumno",
-                StudentId = isTeacherOrStaff ? null : control,
-                EmployeeId = isTeacherOrStaff ? control : null,
+                BorrowerType = dbBorrowerType,
+                StudentId = isStaff ? null : control,
+                EmployeeId = isStaff ? control : null,
                 Major = careerLabel,
-                Semester = isTeacherOrStaff ? null : (mockStudent?.Semestre ?? "Semestre Vigente"),
-                Time = "Matutino",
+                Semester = isStaff ? null : (mockStudent?.Semestre ?? "Semestre Vigente"),
+                Time = resolvedShift,
                 Gender = "Masculino",
-                Email = $"{control.ToLowerInvariant().Replace("-", "")}@monclova.tecnm.mx",
+                Email = resolvedEmail,
                 RoleId = 3,
                 DateCreate = now,
                 IdStatus = true
@@ -373,6 +472,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
 
         var createdLoan = await db.Loans
             .Include(l => l.Book)
+                .ThenInclude(b => b!.Shelf)
             .Include(l => l.Borrower)
             .AsNoTracking()
             .FirstAsync(l => l.Id == loan.Id);
@@ -384,6 +484,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
     {
         var loan = await db.Loans
             .Include(l => l.Book)
+                .ThenInclude(b => b!.Shelf)
             .Include(l => l.Borrower)
             .FirstOrDefaultAsync(l => l.Id == loanId);
 
@@ -416,6 +517,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
     {
         var loan = await db.Loans
             .Include(l => l.Book)
+                .ThenInclude(b => b!.Shelf)
             .Include(l => l.Borrower)
             .FirstOrDefaultAsync(l => l.Id == loanId);
 
@@ -533,8 +635,47 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             DaysOverdue: daysOverdue,
             LoanFolio: loan.LoanFolio ?? string.Empty,
             ReturnStatus: returnStatus,
-            BookStatusId: loan.Book?.StatusId ?? 0
+            BookStatusId: loan.Book?.StatusId ?? 0,
+            ShelfName: loan.Book?.Shelf?.Name,
+            Dewey: loan.Book?.Dewey,
+            Cutter: loan.Book?.Cutter
         );
+    }
+
+    private static (string DbBorrowerType, bool IsStaff) ResolveDbBorrowerType(string? rawType, string control)
+    {
+        var normalized = BookService.NormalizeSearchText(rawType);
+        if (string.IsNullOrEmpty(normalized))
+        {
+            if (control.StartsWith("DOC", StringComparison.OrdinalIgnoreCase)
+                || control.StartsWith("EMP", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("Docente", true);
+            }
+
+            if (control.StartsWith("ADM", StringComparison.OrdinalIgnoreCase)
+                || control.StartsWith("DIR", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("Administrativo", true);
+            }
+
+            if (control.StartsWith("INT", StringComparison.OrdinalIgnoreCase)
+                || control.StartsWith("PER", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("Otro", true);
+            }
+
+            return ("Alumno", false);
+        }
+
+        return normalized switch
+        {
+            "alumno" or "estudiante" => ("Alumno", false),
+            "docente" or "profesor" or "maestro" => ("Docente", true),
+            "administrativo" or "directivo" => ("Administrativo", true),
+            "intendencia" or "personal" or "otro" => ("Otro", true),
+            _ => ("Otro", true)
+        };
     }
 
     private static string ResolveCareerKey(string major)
@@ -546,7 +687,8 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         if (norm.Contains("gestion")) return "gestion";
         if (norm.Contains("renovable") || norm.Contains("energia")) return "energias";
         if (norm.Contains("electronica")) return "electronica";
-        return "sistemas";
+        if (norm.Contains("informatica") || norm.Contains("sistemas") || norm.Contains("ing_inf")) return "sistemas";
+        return string.Empty;
     }
 
     private static string FormatSpanishDate(DateOnly date)

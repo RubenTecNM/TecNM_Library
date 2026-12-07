@@ -249,7 +249,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
 
         if (shelf is null)
         {
-            return (null, $"La combinación de estante ({req.EstanteNumber}.{req.ColumnNumber}.{req.LevelNumber}) no existe en la base de datos.", false);
+            return (null, "La posición seleccionada no existe", false);
         }
 
         var topicExists = await db.Topics
@@ -516,24 +516,30 @@ public sealed class BookService(TecNMDbContext db) : IBookService
     {
         var parts = code.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length != 3
-            || !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var rack)
-            || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var col)
-            || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var level)
-            || rack < 1)
+            || parts.Any(p => !p.All(char.IsDigit))
+            || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var rack)
+            || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var col)
+            || !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var level))
         {
-            error = "El código de estante debe tener formato numérico Estante.Columna.Repisa (ej. 1.1.1, 8.3.5, 9.1.1).";
+            error = "El código de estante debe tener formato numérico Estante.Columna.Nivel con valores del 1 al 10 (ej. 1.1.1, 8.3.5, 10.10.10).";
             return false;
         }
 
-        if (col is < 1 or > 3)
+        if (rack is < 1 or > 10)
         {
-            error = $"La columna '{col}' no es válida: cada estante tiene 3 columnas (1 a 3).";
+            error = $"El estante '{rack}' no es válido: debe ser un número del 1 al 10.";
             return false;
         }
 
-        if (level is < 1 or > 5)
+        if (col is < 1 or > 10)
         {
-            error = $"La repisa '{level}' no es válida: cada columna tiene 5 repisas (1 a 5).";
+            error = $"La columna '{col}' no es válida: debe ser un número del 1 al 10.";
+            return false;
+        }
+
+        if (level is < 1 or > 10)
+        {
+            error = $"El nivel '{level}' no es válido: debe ser un número del 1 al 10.";
             return false;
         }
 

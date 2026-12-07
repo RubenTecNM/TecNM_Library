@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import InstitutionalHeader from '../../../shared/components/InstitutionalHeader.vue'
-import { getCirculationSummary, returnCirculationLoan } from '../api/circulationApi'
+import { getCirculationSummary, returnCirculationLoan, searchActiveLoans } from '../api/circulationApi'
 import type { LoanRecord } from '../types/circulation'
 
-type PeriodFilter = 'hoy' | 'semana' | 'mes'
+type PeriodFilter = 'hoy' | 'semana' | 'mes' | 'rango'
 
 interface ReturnHistoryItem {
   id: number
@@ -75,11 +76,17 @@ function normalizeText(text: string): string {
     .replace(/[\u0300-\u036f]/g, '')
 }
 
+const route = useRoute()
 const searchLoanQuery = ref('')
 const activeLoans = ref<LoanRecord[]>([])
+const searchResults = ref<LoanRecord[] | null>(null)
 const selectedLoan = ref<LoanRecord | null>(null)
 const returnDateInput = ref(toIsoDate(new Date()))
-const periodFilter = ref<PeriodFilter>('hoy')
+const periodFilter = ref<PeriodFilter>('mes')
+const filterFromDate = ref(toIsoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)))
+const filterToDate = ref(toIsoDate(new Date()))
+const appliedFromDate = ref(filterFromDate.value)
+const appliedToDate = ref(filterToDate.value)
 const currentPage = ref(1)
 const pageSize = 5
 const isProcessing = ref(false)
@@ -99,18 +106,32 @@ function showToast(message: string, tone: 'info' | 'success' | 'error' = 'info')
 
 const returnHistory = ref<ReturnHistoryItem[]>([])
 
+function formatLoanFolio(loan: LoanRecord): string {
+  const raw = loan.loanFolio?.trim()
+  if (raw) {
+    const match = raw.match(/^#?PR-(\d{4})-(\d+)$/i)
+    if (match) {
+      return `PR-${match[1]}-${match[2].padStart(4, '0')}`
+    }
+    return raw.replace(/^#/, '')
+  }
+  const year = new Date().getFullYear()
+  return `PR-${year}-${String(loan.id).padStart(4, '0')}`
+}
+
 function mapLoanToHistory(loan: LoanRecord): ReturnHistoryItem {
   const daysLate = loan.daysOverdue ?? 0
   const isLate = daysLate > 0
+  const displayLoanFolio = formatLoanFolio(loan)
   return {
     id: loan.id,
-    folio: `#${loan.folio}`,
+    folio: displayLoanFolio,
     bookFolio: `#${loan.folio}`,
     bookTitle: loan.bookTitle,
     bookAuthor: loan.bookSubtitle || 'Acervo Institucional TecNM',
-    dewey: '005.13',
-    cutter: '.T292',
-    shelf: 'Estante General',
+    dewey: loan.dewey || '---.---',
+    cutter: loan.cutter || '.---',
+    shelf: loan.shelfName || 'Sin estante asignado',
     borrowerName: loan.studentName,
     controlNumber: loan.controlNumber,
     borrowerType: loan.controlNumber.toUpperCase().startsWith('EMP') ? 'Docente' : 'Alumno',
@@ -118,7 +139,7 @@ function mapLoanToHistory(loan: LoanRecord): ReturnHistoryItem {
     email: `${loan.controlNumber.toLowerCase().replace(/[^a-z0-9]/g, '')}@monclova.tecnm.mx`,
     loanDate: loan.loanDate,
     dueDate: loan.dueDate,
-    returnDate: formatDisplayDate(toIsoDate(new Date())),
+    returnDate: loan.returnDate || formatDisplayDate(toIsoDate(new Date())),
     daysLate,
     complianceLabel: isLate ? `Con retraso (${daysLate} ${daysLate === 1 ? 'día' : 'días'})` : 'A tiempo',
     observations: isLate
@@ -136,6 +157,20 @@ async function fetchLoansFromBackend() {
         .filter((l) => l.state === 'devuelto')
         .map(mapLoanToHistory)
       returnHistory.value = returnedFromLoans
+      const queryFolio = typeof route.query.folio === 'string' ? route.query.folio.trim() : ''
+      if (queryFolio) {
+        const cleanQuery = normalizeText(queryFolio.replace(/^#+/, ''))
+        const targetLoan = activeLoans.value.find(
+          (l) =>
+            normalizeText(formatLoanFolio(l)) === cleanQuery ||
+            normalizeText(l.folio) === cleanQuery,
+        )
+        if (targetLoan) {
+          searchLoanQuery.value = formatLoanFolio(targetLoan)
+          selectPendingLoan(targetLoan)
+          return
+        }
+      }
       if (!selectedLoan.value && activeLoans.value.length > 0) {
         selectedLoan.value = activeLoans.value[0]
       }
@@ -145,7 +180,9 @@ async function fetchLoansFromBackend() {
   }
 }
 
-const pendingQuickChips = computed(() => activeLoans.value.slice(0, 3))
+const pendingQuickChips = computed(() =>
+  searchResults.value !== null ? searchResults.value : activeLoans.value.slice(0, 5),
+)
 
 const complianceEvaluation = computed(() => {
   if (!selectedLoan.value) {
@@ -183,37 +220,54 @@ const complianceEvaluation = computed(() => {
 
 function selectPendingLoan(loan: LoanRecord) {
   selectedLoan.value = loan
-  searchLoanQuery.value = `#${loan.folio}`
+  const displayFolio = formatLoanFolio(loan)
   returnDateInput.value = toIsoDate(new Date())
-  showToast(`Préstamo #${loan.folio} cargado exitosamente`, 'info')
+  showToast(`Préstamo ${displayFolio} cargado exitosamente`, 'info')
 }
 
-function triggerSearch() {
+async function triggerSearch() {
   const query = searchLoanQuery.value.trim()
   if (!query) {
-    showToast('Ingrese un Folio o Matrícula válida', 'error')
+    searchResults.value = null
+    showToast('Ingrese un Folio de préstamo, Folio de libro, Matrícula o Nombre', 'error')
     return
   }
-  const clean = normalizeText(query.replace(/^#+/, ''))
-  const found = activeLoans.value.find(
-    (loan) =>
-      normalizeText(loan.folio).includes(clean) ||
-      normalizeText(loan.controlNumber).includes(clean) ||
-      normalizeText(loan.studentName).includes(clean),
-  )
-  if (!found) {
+
+  let matches: LoanRecord[] = []
+  try {
+    matches = await searchActiveLoans(query)
+  } catch {
+    const clean = normalizeText(query.replace(/^#+/, ''))
+    matches = activeLoans.value.filter(
+      (loan) =>
+        normalizeText(formatLoanFolio(loan)).includes(clean) ||
+        normalizeText(loan.folio).includes(clean) ||
+        normalizeText(loan.controlNumber).includes(clean) ||
+        normalizeText(loan.studentName).includes(clean),
+    )
+  }
+
+  if (matches.length === 0) {
+    searchResults.value = []
     showToast(`No se encontró préstamo activo para: ${query}`, 'error')
     return
   }
-  selectPendingLoan(found)
+
+  searchResults.value = matches
+  selectPendingLoan(matches[0])
+  if (matches.length > 1) {
+    showToast(`Se encontraron ${matches.length} préstamos activos para "${query}"`, 'info')
+  }
 }
 
 function clearSearchInput() {
   searchLoanQuery.value = ''
+  searchResults.value = null
 }
 
 function resetLoanSummary() {
   searchLoanQuery.value = ''
+  searchResults.value = null
   selectedLoan.value = null
   showToast('Formulario restablecido', 'info')
 }
@@ -293,23 +347,58 @@ async function confirmReturnProcess() {
     selectedLoan.value = null
     searchLoanQuery.value = ''
 
-    showToast(`Devolución de #${loan.folio} confirmada con éxito. Ejemplar reintegrado al acervo.`, 'success')
-    openReceiptModal(`#${loan.folio}`, loan.studentName, loan.bookTitle, statusLabel)
+    const returnedFolio = formatLoanFolio(loan)
+    showToast(`Devolución de ${returnedFolio} confirmada con éxito. Ejemplar reintegrado al acervo.`, 'success')
+    openReceiptModal(returnedFolio, loan.studentName, loan.bookTitle, statusLabel)
   } finally {
     isProcessing.value = false
   }
 }
 
-function setFilterPeriod(period: PeriodFilter) {
+function setFilterPeriod(period: 'hoy' | 'semana' | 'mes') {
   periodFilter.value = period
+  const now = new Date()
+  const end = toIsoDate(now)
+  let start = end
+
+  if (period === 'semana') {
+    const d = new Date(now)
+    const day = d.getDay()
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1)
+    d.setDate(diff)
+    start = toIsoDate(d)
+  } else if (period === 'mes') {
+    start = toIsoDate(new Date(now.getFullYear(), now.getMonth(), 1))
+  }
+
+  filterFromDate.value = start
+  filterToDate.value = end
+  appliedFromDate.value = start
+  appliedToDate.value = end
   currentPage.value = 1
   const label = period === 'hoy' ? 'HOY' : period === 'semana' ? 'ESTA SEMANA' : 'ESTE MES'
   showToast(`Filtrando devoluciones por: ${label}`, 'info')
 }
 
+function applyCustomDateRange() {
+  if (!filterFromDate.value || !filterToDate.value) {
+    showToast('Selecciona fecha de inicio y fecha de fin para filtrar.', 'error')
+    return
+  }
+  if (filterFromDate.value > filterToDate.value) {
+    showToast('La fecha de inicio no puede ser mayor a la fecha de fin.', 'error')
+    return
+  }
+  periodFilter.value = 'rango'
+  appliedFromDate.value = filterFromDate.value
+  appliedToDate.value = filterToDate.value
+  currentPage.value = 1
+  showToast(`Mostrando devoluciones del ${filterFromDate.value} al ${filterToDate.value}`, 'info')
+}
+
 function exportLogModal() {
   const headers = ['Folio Préstamo', 'Ejemplar', 'Prestatario', 'Matrícula', 'Fecha Límite', 'Fecha Entrega', 'Cumplimiento']
-  const rows = returnHistory.value.map((item) => [
+  const rows = filteredHistory.value.map((item) => [
     item.folio,
     item.bookTitle,
     item.borrowerName,
@@ -332,16 +421,30 @@ function exportLogModal() {
   showToast('Exportando bitácora en formato CSV institucional...', 'info')
 }
 
-const totalPages = computed(() => Math.max(1, Math.ceil(returnHistory.value.length / pageSize)))
+const filteredHistory = computed(() => {
+  const from = parseFlexibleDate(appliedFromDate.value)
+  const to = parseFlexibleDate(appliedToDate.value)
+  if (!from && !to) return returnHistory.value
+
+  return returnHistory.value.filter((item) => {
+    const itemDate = parseFlexibleDate(item.returnDate)
+    if (!itemDate) return true
+    if (from && itemDate < from) return false
+    if (to && itemDate > to) return false
+    return true
+  })
+})
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredHistory.value.length / pageSize)))
 
 const paginatedHistory = computed(() => {
   const safePage = Math.min(Math.max(1, currentPage.value), totalPages.value)
   const start = (safePage - 1) * pageSize
-  return returnHistory.value.slice(start, start + pageSize)
+  return filteredHistory.value.slice(start, start + pageSize)
 })
 
-const rangeStart = computed(() => (returnHistory.value.length === 0 ? 0 : (currentPage.value - 1) * pageSize + 1))
-const rangeEnd = computed(() => Math.min(currentPage.value * pageSize, returnHistory.value.length))
+const rangeStart = computed(() => (filteredHistory.value.length === 0 ? 0 : (currentPage.value - 1) * pageSize + 1))
+const rangeEnd = computed(() => Math.min(currentPage.value * pageSize, filteredHistory.value.length))
 
 const visiblePages = computed<(number | '...')[]>(() => {
   const total = totalPages.value
@@ -352,7 +455,7 @@ const visiblePages = computed<(number | '...')[]>(() => {
   return [1, '...', current, '...', total]
 })
 
-watch(returnHistory, () => {
+watch(filteredHistory, () => {
   if (currentPage.value > totalPages.value) currentPage.value = totalPages.value
 })
 
@@ -400,7 +503,7 @@ onBeforeUnmount(() => {
                   id="searchLoanInput"
                   v-model="searchLoanQuery"
                   class="w-full !h-12 !min-h-0 !pl-11 !pr-10 !py-0 !rounded-lg bg-surface text-on-surface placeholder:text-on-surface-variant/70 font-body-md text-body-md shadow-inner border border-slate-200 focus:outline-none focus:ring-2 focus:ring-secondary-fixed transition-all"
-                  placeholder="#PR-2024-082 o matrícula del alumno"
+                  placeholder="PR-2026-0001, folio de libro, matrícula o nombre del solicitante"
                   type="text"
                   @keydown.enter.prevent="triggerSearch"
                 />
@@ -443,8 +546,8 @@ onBeforeUnmount(() => {
                   @click="selectPendingLoan(loan)"
                 >
                   <span :class="['w-1.5 h-1.5 rounded-full', loan.isOverdue ? 'bg-error' : 'bg-tertiary-fixed-dim']"></span>
-                  <span class="font-bold">#{{ loan.folio }}</span>
-                  <span class="text-on-surface-variant font-normal">• {{ loan.studentName.split(' ')[0] }}</span>
+                  <span class="font-bold">{{ formatLoanFolio(loan) }}</span>
+                  <span class="text-on-surface-variant font-normal">• {{ loan.studentName }}</span>
                 </button>
               </div>
               <span v-else class="text-xs text-slate-500">Sin préstamos pendientes por recibir.</span>
@@ -466,7 +569,7 @@ onBeforeUnmount(() => {
             <div class="flex items-center gap-2 self-start sm:self-auto bg-surface-container px-3.5 py-1.5 rounded-lg shadow-inner">
               <span class="font-label-sm text-label-sm uppercase text-on-surface-variant font-semibold">Folio Activo:</span>
               <span class="font-headline-sm text-headline-sm font-bold text-primary">
-                {{ selectedLoan ? `#${selectedLoan.folio}` : '#PR-PENDIENTE' }}
+                {{ selectedLoan ? formatLoanFolio(selectedLoan) : 'PR-PENDIENTE' }}
               </span>
             </div>
           </div>
@@ -498,7 +601,7 @@ onBeforeUnmount(() => {
                     Clasificación Dewey
                   </span>
                   <span class="font-citation-code text-citation-code font-bold text-on-surface">
-                    {{ selectedLoan ? '005.133' : '---.---' }}
+                    {{ selectedLoan?.dewey || '---.---' }}
                   </span>
                 </div>
                 <div class="p-2.5 rounded-lg bg-surface-container-lowest shadow-xs flex flex-col">
@@ -506,14 +609,14 @@ onBeforeUnmount(() => {
                     Clave Cutter
                   </span>
                   <span class="font-citation-code text-citation-code font-bold text-on-surface">
-                    {{ selectedLoan ? '.T292' : '.---' }}
+                    {{ selectedLoan?.cutter || '.---' }}
                   </span>
                 </div>
               </div>
 
               <div class="flex items-center gap-2 p-2 rounded-lg bg-surface-container-high/60 text-on-surface font-body-sm text-body-sm">
                 <span class="material-symbols-outlined text-[18px] text-primary">shelves</span>
-                <span>Ubicación: <strong>Estante General</strong></span>
+                <span>Ubicación: <strong>{{ selectedLoan?.shelfName || 'Sin estante asignado' }}</strong></span>
               </div>
             </div>
 
@@ -669,47 +772,79 @@ onBeforeUnmount(() => {
 
         <!-- 3. Historial de Devoluciones -->
         <section class="w-full bg-surface-container-lowest rounded-xl shadow-md p-6 flex flex-col gap-4 transition-all duration-200 border border-slate-200/70">
-          <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div class="flex items-center gap-2">
-              <div class="w-9 h-9 rounded-lg bg-primary-container text-on-primary flex items-center justify-center shadow-xs">
-                <span class="material-symbols-outlined text-[22px] text-secondary-fixed">history</span>
-              </div>
-              <div>
-                <h3 class="font-headline-sm !text-[18px] font-bold text-on-surface">Historial de Devoluciones</h3>
-                <p class="font-body-sm text-body-sm text-on-surface-variant">
-                  Bitácora oficial de ingresos a biblioteca y control de puntualidad
-                </p>
-              </div>
+          <div class="flex items-center gap-2">
+            <div class="w-9 h-9 rounded-lg bg-primary-container text-on-primary flex items-center justify-center shadow-xs">
+              <span class="material-symbols-outlined text-[22px] text-secondary-fixed">history</span>
             </div>
+            <div>
+              <h3 class="font-headline-sm !text-[18px] font-bold text-on-surface">Historial de Devoluciones</h3>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">
+                Bitácora oficial de ingresos a biblioteca y control de puntualidad
+              </p>
+            </div>
+          </div>
 
-            <div class="flex flex-wrap items-center gap-2 self-start lg:self-auto">
-              <div class="bg-surface-container p-1 rounded-lg flex items-center gap-1 shadow-inner">
+          <!-- Barra de Filtros de Periodo -->
+          <div class="bg-slate-50 p-4 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 border border-slate-200">
+            <div class="flex flex-wrap items-center gap-3">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs text-[#1B396A] font-bold flex items-center gap-1 shrink-0">
+                  <span class="material-symbols-outlined text-[17px]">date_range</span>
+                  <span>Periodo de consulta</span>
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <input
+                    v-model="filterFromDate"
+                    aria-label="Fecha inicio"
+                    class="!h-9 !min-h-0 px-3 rounded-lg bg-white text-slate-800 text-xs border border-slate-300 focus:outline-none focus:ring-1 focus:ring-[#1B396A]"
+                    type="date"
+                  />
+                  <span class="text-xs text-slate-500">al</span>
+                  <input
+                    v-model="filterToDate"
+                    aria-label="Fecha fin"
+                    class="!h-9 !min-h-0 px-3 rounded-lg bg-white text-slate-800 text-xs border border-slate-300 focus:outline-none focus:ring-1 focus:ring-[#1B396A]"
+                    type="date"
+                  />
+                </div>
+                <button
+                  type="button"
+                  class="h-9 px-3.5 rounded-lg bg-[#1B396A] hover:bg-[#0F2548] text-white text-xs font-semibold transition-colors flex items-center gap-1 shadow-sm shrink-0 cursor-pointer"
+                  @click="applyCustomDateRange"
+                >
+                  <span class="material-symbols-outlined text-[16px]">filter_alt</span>
+                  <span>Filtrar</span>
+                </button>
+              </div>
+
+              <div class="flex items-center gap-1 bg-white p-1 rounded-lg border border-slate-200">
                 <button
                   v-for="p in [
                     { id: 'hoy', label: 'Hoy' },
-                    { id: 'semana', label: 'Esta Semana' },
-                    { id: 'mes', label: 'Este Mes' },
+                    { id: 'semana', label: 'Semana' },
+                    { id: 'mes', label: 'Mes' },
                   ]"
                   :key="p.id"
                   type="button"
                   :class="[
-                    'px-3 py-1.5 rounded-md font-label-md text-label-md transition-all cursor-pointer',
-                    periodFilter === p.id
-                      ? 'font-semibold bg-surface-container-lowest text-primary shadow-xs'
-                      : 'font-medium text-on-surface-variant hover:text-on-surface',
+                    'px-2.5 py-1 rounded text-xs font-semibold cursor-pointer transition-colors',
+                    periodFilter === p.id ? 'bg-[#1B396A] text-white' : 'text-slate-600 hover:bg-slate-100',
                   ]"
-                  @click="setFilterPeriod(p.id as PeriodFilter)"
+                  @click="setFilterPeriod(p.id as 'hoy' | 'semana' | 'mes')"
                 >
                   {{ p.label }}
                 </button>
               </div>
+            </div>
+
+            <div class="flex items-center shrink-0 self-end lg:self-center">
               <button
                 type="button"
-                class="px-4 py-2 rounded-lg bg-surface hover:bg-surface-container text-primary font-label-md text-label-md font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                class="h-9 px-3.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer"
                 @click="exportLogModal"
               >
-                <span class="material-symbols-outlined text-[18px]">download</span>
-                <span>Exportar Bitácora</span>
+                <span class="material-symbols-outlined text-emerald-600 text-[18px]">download</span>
+                <span>Exportar CSV</span>
               </button>
             </div>
           </div>
@@ -805,7 +940,7 @@ onBeforeUnmount(() => {
           <div class="w-full pt-1 flex flex-col sm:flex-row items-center justify-between gap-2">
             <span class="font-body-sm text-body-sm text-on-surface-variant">
               Mostrando <strong>{{ rangeStart }} - {{ rangeEnd }}</strong> de
-              <strong>{{ returnHistory.length }}</strong> registros de devolución
+              <strong>{{ filteredHistory.length }}</strong> registros de devolución
             </span>
             <nav aria-label="Paginación de tabla" class="flex items-center gap-1 self-center">
               <button
