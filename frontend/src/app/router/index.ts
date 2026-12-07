@@ -4,6 +4,7 @@ import { attendanceRoutes } from '../../modules/attendance'
 import { circulationRoutes } from '../../modules/circulation'
 import { dashboardRoutes } from '../../modules/dashboard'
 import { inventoryRoutes } from '../../modules/inventory'
+import { canAccessRoute, getActiveRoleConfig } from '../../shared/composables/useMockAuth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -37,6 +38,13 @@ const router = createRouter({
   scrollBehavior(to, _from, savedPosition) {
     return savedPosition ?? (to.hash ? { el: to.hash, top: 24 } : { top: 0 })
   },
+})
+
+router.beforeEach((to) => {
+  if (to.name && to.name !== 'not-found' && !canAccessRoute(to.name)) {
+    return getActiveRoleConfig().defaultRoute
+  }
+  return true
 })
 
 router.afterEach((to) => {

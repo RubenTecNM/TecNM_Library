@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import ThemeToggleButton from '../../shared/components/ThemeToggleButton.vue'
+import { useMockAuth, type MockRoleKey } from '../../shared/composables/useMockAuth'
 import { useTheme } from '../../shared/composables/useTheme'
 import tecnmIsologo from '../../shared/assets/tecnm-isologo.svg'
 
@@ -13,8 +14,10 @@ interface NavItem {
 }
 
 const route = useRoute()
+const router = useRouter()
 const mobileMenuOpen = ref(false)
 useTheme()
+const { activeRole, activeRoleConfig, roleOptions, setMockRole, canAccessRoute } = useMockAuth()
 
 const navItems: NavItem[] = [
   {
@@ -48,6 +51,18 @@ const navItems: NavItem[] = [
     routeName: 'dashboard',
   },
 ]
+
+const visibleNavItems = computed(() =>
+  navItems.filter((item) => !item.routeName || canAccessRoute(item.routeName)),
+)
+
+function handleRoleChange(event: Event) {
+  const nextRole = (event.target as HTMLSelectElement).value as MockRoleKey
+  setMockRole(nextRole)
+  if (route.name && !canAccessRoute(route.name)) {
+    void router.push(activeRoleConfig.value.defaultRoute)
+  }
+}
 
 function isActive(item: NavItem): boolean {
   if (!item.routeName) return false
@@ -143,7 +158,7 @@ onBeforeUnmount(() => {
         </div>
 
         <nav class="flex flex-col gap-1.5" aria-label="Módulos de Gestión">
-          <template v-for="item in navItems" :key="item.label">
+          <template v-for="item in visibleNavItems" :key="item.label">
             <RouterLink
               v-if="item.to"
               :to="item.to"
@@ -186,6 +201,31 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="pt-space-md border-t border-on-primary/10 flex flex-col gap-space-sm">
+        <!-- Selector temporal de rol para pruebas con MockIdentityProvider -->
+        <div class="flex flex-col gap-1">
+          <label
+            for="mockRoleSelect"
+            class="text-[10px] uppercase tracking-wider font-semibold text-[#8ba2c8]"
+          >
+            Rol de prueba (temporal)
+          </label>
+          <select
+            id="mockRoleSelect"
+            :value="activeRole"
+            class="w-full h-9 px-2.5 rounded-lg bg-[#1b396a] text-white text-xs font-semibold border border-white/15 focus:outline-none focus:ring-2 focus:ring-[#C5A059] cursor-pointer"
+            @change="handleRoleChange"
+          >
+            <option
+              v-for="opt in roleOptions"
+              :key="opt.key"
+              :value="opt.key"
+              class="bg-[#0F2548] text-white"
+            >
+              {{ opt.label }} ({{ opt.token }})
+            </option>
+          </select>
+        </div>
+
         <ThemeToggleButton class="w-full justify-center" />
         <div class="flex items-center gap-space-sm">
           <div class="w-9 h-9 rounded-full bg-primary-container flex items-center justify-center text-on-primary border border-on-primary/20">
@@ -193,10 +233,10 @@ onBeforeUnmount(() => {
           </div>
           <div class="flex flex-col overflow-hidden">
             <span class="font-label-md text-label-md text-on-primary font-medium truncate">
-              Lic. M. Rodríguez
+              {{ activeRoleConfig.userName }}
             </span>
             <span class="font-label-sm text-label-sm text-primary-fixed-dim truncate">
-              Administradora del Sistema
+              {{ activeRoleConfig.roleSubtitle }}
             </span>
           </div>
         </div>

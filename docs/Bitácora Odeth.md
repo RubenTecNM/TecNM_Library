@@ -936,6 +936,19 @@ Las APIs existentes devuelven listados operativos completos para cada módulo. H
 - **`DashboardView.vue`:** se adaptaron trazos y textos de los SVG de donas y gráfica semanal (`dark:stroke-[#131d31]`, `dark:stroke-[#243450]`, `dark:fill-[#cbd5e1]`) para eliminar anillos/bordes blancos en modo oscuro.
 - **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
 
+---
+
+## Entrada 41 — Autenticación Bearer mock en `http.ts` y selector temporal de roles
+
+**Fecha:** 2026-12-06  
+**Alcance:** Frontend (`useMockAuth.ts`, `http.ts`, `MainLayout.vue`, `router/index.ts`).
+
+### Qué se creó y modificó
+- **`frontend/src/shared/composables/useMockAuth.ts`:** composable temporal para alternar entre los 3 tokens de `MockIdentityProvider` (`admin-token`, `librarian-token`, `student-token`) persistido en `localStorage` (`tecnm-mock-role`, por defecto `librarian`).
+- **`frontend/src/shared/api/http.ts`:** interceptor de solicitud que adjunta `Authorization: Bearer <token>` en cada llamada al backend, resolviendo los `401 Unauthorized` en Asistencia, Dashboard, Inventario y Circulación.
+- **`frontend/src/app/layouts/MainLayout.vue` y `router/index.ts`:** selector temporal de rol en el pie del menú lateral, filtrado dinámico de `navItems` por rol y guard `router.beforeEach` para restringir rutas según el rol activo.
+- **Verificación:** `npm run build` (`vue-tsc --noEmit && vite build`) sin errores.
+
 
 
 
