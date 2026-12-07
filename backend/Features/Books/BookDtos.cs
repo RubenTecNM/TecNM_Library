@@ -41,32 +41,32 @@ public record BookSearchQuery(
 );
 
 public record CreateBookRequest(
-    [property: Required(ErrorMessage = "El título es obligatorio.")]
+    [Required(ErrorMessage = "El título es obligatorio.")]
     string Title,
     string? Author,
     string? Note,
     string? Folio,
-    [property: Required(ErrorMessage = "El ISBN es obligatorio.")]
-    [property: RegularExpression(@"^\d{13}$", ErrorMessage = "El ISBN debe contener exactamente 13 dígitos.")]
+    [Required(ErrorMessage = "El ISBN es obligatorio.")]
+    [RegularExpression(@"^\d{13}$", ErrorMessage = "El ISBN debe contener exactamente 13 dígitos.")]
     string Isbn,
-    [property: Required(ErrorMessage = "El código Dewey es obligatorio.")]
-    [property: MaxLength(10, ErrorMessage = "El código Dewey no puede exceder 10 caracteres.")]
-    [property: RegularExpression(@"^[A-Za-z0-9]+$", ErrorMessage = "El código Dewey solo permite letras y números.")]
+    [Required(ErrorMessage = "El código Dewey es obligatorio.")]
+    [MaxLength(10, ErrorMessage = "El código Dewey no puede exceder 10 caracteres.")]
+    [RegularExpression(@"^[A-Za-z0-9]+$", ErrorMessage = "El código Dewey solo permite letras y números.")]
     string Dewey,
-    [property: Required(ErrorMessage = "El código Cutter es obligatorio.")]
-    [property: MaxLength(10, ErrorMessage = "El código Cutter no puede exceder 10 caracteres.")]
-    [property: RegularExpression(@"^[A-Za-z0-9]+$", ErrorMessage = "El código Cutter solo permite letras y números.")]
+    [Required(ErrorMessage = "El código Cutter es obligatorio.")]
+    [MaxLength(10, ErrorMessage = "El código Cutter no puede exceder 10 caracteres.")]
+    [RegularExpression(@"^[A-Za-z0-9]+$", ErrorMessage = "El código Cutter solo permite letras y números.")]
     string Cutter,
-    [property: Required(ErrorMessage = "El estado inicial es obligatorio.")]
-    [property: RegularExpression(@"^(Disponible|En Catálogo)$", ErrorMessage = "El estado inicial solo acepta 'Disponible' o 'En Catálogo'.")]
+    [Required(ErrorMessage = "El estado inicial es obligatorio.")]
+    [RegularExpression(@"^(Disponible|En Catálogo)$", ErrorMessage = "El estado inicial solo acepta 'Disponible' o 'En Catálogo'.")]
     string InitialStatus,
-    [property: Range(1, int.MaxValue, ErrorMessage = "EstanteNumber debe ser mayor a 0.")]
+    [Range(1, int.MaxValue, ErrorMessage = "EstanteNumber debe ser mayor a 0.")]
     int EstanteNumber,
-    [property: Range(1, int.MaxValue, ErrorMessage = "ColumnNumber debe ser mayor a 0.")]
+    [Range(1, int.MaxValue, ErrorMessage = "ColumnNumber debe ser mayor a 0.")]
     int ColumnNumber,
-    [property: Range(1, int.MaxValue, ErrorMessage = "LevelNumber debe ser mayor a 0.")]
+    [Range(1, int.MaxValue, ErrorMessage = "LevelNumber debe ser mayor a 0.")]
     int LevelNumber,
-    [property: Range(1, int.MaxValue, ErrorMessage = "TopicId debe ser mayor a 0.")]
+    [Range(1, int.MaxValue, ErrorMessage = "TopicId debe ser mayor a 0.")]
     int TopicId,
     int StatusId = 0,
     int ShelfId = 0,

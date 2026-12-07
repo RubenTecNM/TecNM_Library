@@ -8,7 +8,6 @@ namespace TecNM.Api.Features.Books;
 public sealed class BooksController(IBookService bookService) : ControllerBase
 {
     [HttpGet]
-    [Authorize]
     public async Task<ActionResult<IEnumerable<BookDto>>> GetBooks(
         [FromQuery] string? search = null,
         [FromQuery] string? field = "all",
@@ -20,7 +19,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpGet("next-folio")]
-    [Authorize]
     public async Task<ActionResult<NextFolioDto>> GetNextFolio()
     {
         var dto = await bookService.GetNextAvailableFolioAsync();
@@ -28,7 +26,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpGet("{id:int}")]
-    [Authorize]
     public async Task<ActionResult<BookDto>> GetBook(int id)
     {
         var dto = await bookService.GetBookByIdAsync(id);
@@ -41,7 +38,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpGet("metrics")]
-    [Authorize]
     public async Task<ActionResult<BookMetricsDto>> GetMetrics()
     {
         var metrics = await bookService.GetMetricsAsync();
@@ -49,7 +45,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<BookDto>> CreateBook([FromBody] CreateBookRequest req)
     {
         var (book, error, isConflict) = await bookService.CreateBookAsync(req);
@@ -64,7 +59,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<BookDto>> UpdateBook(int id, [FromBody] UpdateBookRequest req)
     {
         var (book, error, isNotFound, isConflict) = await bookService.UpdateBookAsync(id, req);
@@ -84,7 +78,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpPut("{id:int}/status")]
-    [Authorize(Roles = "Admin,Librarian")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateBookStatusRequest req)
     {
         var (updated, error, isNotFound, isConflict) = await bookService.UpdateStatusAsync(id, req);
@@ -104,7 +97,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = "Admin,Librarian")]
     public async Task<IActionResult> SoftDelete(int id)
     {
         var deleted = await bookService.SoftDeleteAsync(id);
@@ -117,7 +109,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpGet("shelves")]
-    [Authorize]
     public async Task<ActionResult<IEnumerable<ShelfDto>>> GetShelves()
     {
         var shelves = await bookService.GetShelvesAsync();
@@ -125,7 +116,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpPost("shelves")]
-    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<ShelfDto>> CreateShelf([FromBody] CreateShelfRequest req)
     {
         var (shelf, error, isConflict) = await bookService.CreateShelfAsync(req);
@@ -140,7 +130,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpGet("topics")]
-    [Authorize]
     public async Task<ActionResult<IEnumerable<TopicDto>>> GetTopics()
     {
         var topics = await bookService.GetTopicsAsync();
@@ -148,7 +137,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpPost("topics")]
-    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<TopicDto>> CreateTopic([FromBody] CreateTopicRequest req)
     {
         var (topic, error, isConflict) = await bookService.CreateTopicAsync(req);
@@ -163,7 +151,6 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
     }
 
     [HttpGet("statuses")]
-    [Authorize]
     public async Task<ActionResult<IEnumerable<BookStatusDto>>> GetStatuses()
     {
         var statuses = await bookService.GetStatusesAsync();

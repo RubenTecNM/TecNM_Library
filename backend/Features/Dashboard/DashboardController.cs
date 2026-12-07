@@ -24,7 +24,6 @@ public sealed class DashboardController(IDashboardService dashboardService) : Co
     /// <response code="200">Métricas consolidadas calculadas correctamente desde PostgreSQL.</response>
     /// <response code="400">El parámetro <c>period</c> no corresponde a un valor permitido.</response>
     [HttpGet]
-    [Authorize]
     [ProducesResponseType(typeof(DashboardSummaryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<DashboardSummaryDto>> GetDashboard(
