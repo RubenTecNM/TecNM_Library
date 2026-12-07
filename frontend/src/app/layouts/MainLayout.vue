@@ -213,7 +213,7 @@ onBeforeUnmount(() => {
             for="mockRoleSelect"
             class="text-[10px] uppercase tracking-wider font-semibold text-[#8ba2c8]"
           >
-            Rol de prueba (temporal)
+            Rol de prueba
           </label>
           <select
             id="mockRoleSelect"
@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
               :value="opt.key"
               class="bg-[#0F2548] text-white"
             >
-              {{ opt.label }} ({{ opt.token }})
+              {{ opt.label }}
             </option>
           </select>
         </div>

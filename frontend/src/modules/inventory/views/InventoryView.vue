@@ -468,7 +468,7 @@ const initialBooks: BookItem[] = [
 
 const SEARCH_DEBOUNCE_MS = 220
 
-const books = ref<BookItem[]>(initialBooks.map((item) => ({ ...item, topics: [...item.topics] })))
+const books = ref<BookItem[]>([])
 const searchKeyword = ref('')
 const searchField = ref<InventorySearchField>('all')
 const selectedStatus = ref<'all' | BookStatusKey>('all')
@@ -485,12 +485,12 @@ let activeSearchController: AbortController | null = null
 let latestSearchRequestId = 0
 
 const baseMetrics = ref<MetricsSummary>({
-  totalBooks: 5240,
-  availableCount: 5093,
-  borrowedCount: 85,
-  repairCount: 14,
-  discardCount: 6,
-  catalogCount: 42,
+  totalBooks: 0,
+  availableCount: 0,
+  borrowedCount: 0,
+  repairCount: 0,
+  discardCount: 0,
+  catalogCount: 0,
 })
 
 // Modals state
@@ -595,10 +595,25 @@ const DEFAULT_TOPICS = [
 ]
 
 const availableTopics = ref<string[]>([...DEFAULT_TOPICS])
+const recentTopicChips = ref<string[]>([])
 
 async function fetchTopics() {
   try {
     const apiTopics = await getTopics()
+    const recent: string[] = []
+    const seenRecent = new Set<string>()
+    for (const item of [...apiTopics].sort((a, b) => b.id - a.id)) {
+      const name = item?.name?.trim()
+      if (!name) continue
+      const key = normalizeOfflineText(name)
+      if (!seenRecent.has(key)) {
+        seenRecent.add(key)
+        recent.push(name)
+        if (recent.length === 4) break
+      }
+    }
+    recentTopicChips.value = recent
+
     const merged = new Set<string>(availableTopics.value)
     for (const item of apiTopics) {
       if (item?.name?.trim()) {
@@ -670,14 +685,12 @@ const createEmptyNewBookForm = (suggestedFolio?: string) => ({
   status: 'disponible' as BookStatusKey,
 })
 
-const FREQUENT_TOPIC_CHIPS = ['Matemáticas', 'Programación', 'Física', 'Química', 'Siderurgia']
-
 const filteredTopicChips = computed(() => {
-  const pool = Array.from(new Set([...FREQUENT_TOPIC_CHIPS, ...availableTopics.value]))
   const term = normalizeOfflineText(newBookForm.value.topic)
   if (!term) {
-    return FREQUENT_TOPIC_CHIPS
+    return recentTopicChips.value
   }
+  const pool = Array.from(new Set([...recentTopicChips.value, ...availableTopics.value]))
   return pool.filter((t) => normalizeOfflineText(t).includes(term)).slice(0, 8)
 })
 
@@ -917,9 +930,7 @@ async function executeBackendSearch() {
       return
     }
 
-    if (usingApiData.value) {
-      searchError.value = 'No se pudo consultar el inventario en el servidor. Intenta de nuevo.'
-    }
+    searchError.value = 'No se pudo consultar el inventario en el servidor. Intenta de nuevo.'
   } finally {
     if (requestId === latestSearchRequestId) {
       isSearching.value = false
@@ -1271,13 +1282,25 @@ async function saveNewBook(keepOpen = false) {
     let createdId = Math.max(0, ...books.value.map((b) => b.id)) + 1
 
     try {
+      const isbnDigits = isbnText.replace(/\D/g, '').padEnd(13, '0').slice(0, 13)
+      const [estPart, colPart, lvlPart] = shelf.split('.')
+      const estanteNumber = Math.max(1, Number.parseInt(estPart || '1', 10) || 1)
+      const columnNumber = Math.max(1, Number.parseInt(colPart || '1', 10) || 1)
+      const levelNumber = Math.max(1, Number.parseInt(lvlPart || '1', 10) || 1)
+      const initialStatus = status === 'catalogo' ? 'En Catálogo' : 'Disponible'
       const created = await createBook({
         title,
         author,
         note,
         folio,
+        isbn: isbnDigits,
         dewey,
         cutter,
+        initialStatus,
+        estanteNumber,
+        columnNumber,
+        levelNumber,
+        topicId: 1,
         statusId,
         shelfId: 1,
         shelfName: shelf,
@@ -1439,6 +1462,12 @@ async function saveNewTema() {
     if (!availableTopics.value.some((t) => normalizeOfflineText(t) === normalizeOfflineText(savedName))) {
       availableTopics.value = [...availableTopics.value, savedName].sort((a, b) => a.localeCompare(b, 'es-MX'))
     }
+    recentTopicChips.value = [
+      savedName,
+      ...recentTopicChips.value.filter(
+        (t) => normalizeOfflineText(t) !== normalizeOfflineText(savedName),
+      ),
+    ].slice(0, 4)
     void fetchTopics()
     showTemasModal.value = false
     feedbackMessage.value = `Tema "${savedName}" registrado y disponible en los selectores de Editar Ficha y Nuevo Ejemplar.`

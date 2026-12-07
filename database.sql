@@ -43,6 +43,9 @@ CREATE TABLE BookStatus (
 CREATE TABLE Shelf (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
+    estante_number INT NOT NULL,
+    column_number INT NOT NULL,
+    level_number INT NOT NULL,
     -- Campos de Auditoría Obligatorios
     idUserCreate INT NOT NULL DEFAULT 1,
     dateCreate TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -50,7 +53,8 @@ CREATE TABLE Shelf (
     dateUpdate TIMESTAMP NULL,
     idUserDelete INT NULL,
     dateDelete TIMESTAMP NULL,
-    idStatus BIT(1) NOT NULL DEFAULT B'1'
+    idStatus BIT(1) NOT NULL DEFAULT B'1',
+    CONSTRAINT uq_shelf_location UNIQUE (estante_number, column_number, level_number)
 );
 
 -- ----------------------------------------------------------------------------
@@ -95,6 +99,7 @@ CREATE TABLE Book (
     note TEXT NULL,
     author VARCHAR(255) NULL,
     folio VARCHAR(50) NOT NULL UNIQUE,
+    isbn VARCHAR(13) NULL,
     dewey VARCHAR(50) NOT NULL,
     cutter VARCHAR(50) NOT NULL,
     status_id INT NOT NULL,
@@ -178,6 +183,7 @@ CREATE TABLE Borrower (
 -- ----------------------------------------------------------------------------
 CREATE TABLE Loan (
     id SERIAL PRIMARY KEY,
+    loan_folio VARCHAR(20) NULL UNIQUE,
     book_id INT NOT NULL,
     borrower_id INT NOT NULL,
     startDate DATE NOT NULL DEFAULT CURRENT_DATE,
@@ -325,10 +331,13 @@ INSERT INTO BookStatus (id, name, idUserCreate, dateCreate, idStatus) VALUES
 SELECT setval('BookStatus_id_seq', (SELECT MAX(id) FROM BookStatus));
 
 -- 2. Estantes (Shelf) — Todos los 120 estantes consecutivos del 1.1.1 al 8.3.5 (8 estantes × 3 columnas × 5 repisas)
-INSERT INTO Shelf (id, name, idUserCreate, dateCreate, idStatus)
+INSERT INTO Shelf (id, name, estante_number, column_number, level_number, idUserCreate, dateCreate, idStatus)
 SELECT
     ROW_NUMBER() OVER (ORDER BY r, c, l) AS id,
     'Estante ' || r || '.' || c || '.' || l AS name,
+    r AS estante_number,
+    c AS column_number,
+    l AS level_number,
     1,
     CURRENT_TIMESTAMP,
     B'1'

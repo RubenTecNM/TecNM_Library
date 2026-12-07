@@ -58,8 +58,14 @@ export interface CreateBookPayload {
   author?: string
   note?: string
   folio: string
+  isbn: string
   dewey: string
   cutter: string
+  initialStatus: 'Disponible' | 'En Catálogo'
+  estanteNumber: number
+  columnNumber: number
+  levelNumber: number
+  topicId: number
   statusId: number
   shelfId: number
   shelfName?: string
