@@ -1,5 +1,13 @@
 namespace TecNM.Api.Features.Circulation;
 
+public record StudentDataDto(
+    string Matricula,
+    string Nombre,
+    string Carrera,
+    string? Semestre,
+    string Tipo
+);
+
 public record CirculationLoanDto(
     int Id,
     string Folio,
@@ -22,7 +30,10 @@ public record CirculationLoanDto(
     bool IsDueToday,
     bool HasEnrollmentBlock,
     string? EnrollmentBlockReason,
-    int DaysOverdue
+    int DaysOverdue,
+    string LoanFolio = "",
+    string? ReturnStatus = null,
+    int BookStatusId = 0
 );
 
 public record BlockedStudentAlertDto(
@@ -64,8 +75,12 @@ public record CirculationSummaryDto(
 public record CreateLoanRequest(
     string Folio,
     string? BookTitle,
-    string StudentName,
+    string? StudentName,
     string ControlNumber,
-    string CareerKey,
-    string? BorrowerType = "Alumno"
+    string? CareerKey = null,
+    string? BorrowerType = null
+);
+
+public record ReturnLoanRequest(
+    bool IsDamaged = false
 );

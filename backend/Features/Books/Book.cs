@@ -7,6 +7,7 @@ public class Book
     public string? Note { get; set; }
     public string? Author { get; set; }
     public string Folio { get; set; } = string.Empty;
+    public string? Isbn { get; set; }
     public string Dewey { get; set; } = string.Empty;
     public string Cutter { get; set; } = string.Empty;
     public int StatusId { get; set; }

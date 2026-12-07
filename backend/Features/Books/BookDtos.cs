@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace TecNM.Api.Features.Books;
 
 public record BookDto(
@@ -39,14 +41,35 @@ public record BookSearchQuery(
 );
 
 public record CreateBookRequest(
+    [property: Required(ErrorMessage = "El título es obligatorio.")]
     string Title,
     string? Author,
     string? Note,
     string? Folio,
+    [property: Required(ErrorMessage = "El ISBN es obligatorio.")]
+    [property: RegularExpression(@"^\d{13}$", ErrorMessage = "El ISBN debe contener exactamente 13 dígitos.")]
+    string Isbn,
+    [property: Required(ErrorMessage = "El código Dewey es obligatorio.")]
+    [property: MaxLength(10, ErrorMessage = "El código Dewey no puede exceder 10 caracteres.")]
+    [property: RegularExpression(@"^[A-Za-z0-9]+$", ErrorMessage = "El código Dewey solo permite letras y números.")]
     string Dewey,
+    [property: Required(ErrorMessage = "El código Cutter es obligatorio.")]
+    [property: MaxLength(10, ErrorMessage = "El código Cutter no puede exceder 10 caracteres.")]
+    [property: RegularExpression(@"^[A-Za-z0-9]+$", ErrorMessage = "El código Cutter solo permite letras y números.")]
     string Cutter,
-    int StatusId,
-    int ShelfId,
+    [property: Required(ErrorMessage = "El estado inicial es obligatorio.")]
+    [property: RegularExpression(@"^(Disponible|En Catálogo)$", ErrorMessage = "El estado inicial solo acepta 'Disponible' o 'En Catálogo'.")]
+    string InitialStatus,
+    [property: Range(1, int.MaxValue, ErrorMessage = "EstanteNumber debe ser mayor a 0.")]
+    int EstanteNumber,
+    [property: Range(1, int.MaxValue, ErrorMessage = "ColumnNumber debe ser mayor a 0.")]
+    int ColumnNumber,
+    [property: Range(1, int.MaxValue, ErrorMessage = "LevelNumber debe ser mayor a 0.")]
+    int LevelNumber,
+    [property: Range(1, int.MaxValue, ErrorMessage = "TopicId debe ser mayor a 0.")]
+    int TopicId,
+    int StatusId = 0,
+    int ShelfId = 0,
     string? ShelfName = null,
     IReadOnlyList<string>? Topics = null
 );
@@ -71,6 +94,12 @@ public record UpdateBookStatusRequest(
 public record CreateShelfRequest(string Name);
 public record CreateTopicRequest(string Name);
 
-public record ShelfDto(int Id, string Name);
+public record ShelfDto(
+    int Id,
+    string Name,
+    int EstanteNumber = 0,
+    int ColumnNumber = 0,
+    int LevelNumber = 0
+);
 public record TopicDto(int Id, string Name);
 public record BookStatusDto(int Id, string Name);

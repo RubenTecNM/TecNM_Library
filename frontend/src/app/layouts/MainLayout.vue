@@ -205,12 +205,6 @@ onBeforeUnmount(() => {
             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
             En línea
           </span>
-          <span
-            class="material-symbols-outlined text-[18px] cursor-pointer hover:text-on-primary transition-colors"
-            title="Cerrar sesión"
-          >
-            logout
-          </span>
         </div>
       </div>
     </aside>

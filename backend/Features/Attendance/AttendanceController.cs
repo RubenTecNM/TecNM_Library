@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace TecNM.Api.Features.Attendance;
@@ -8,6 +9,7 @@ namespace TecNM.Api.Features.Attendance;
 public sealed class AttendanceController(IAttendanceService attendanceService) : ControllerBase
 {
     [HttpGet("majors")]
+    [Authorize]
     public async Task<ActionResult<IReadOnlyList<MajorDto>>> GetMajors(
         CancellationToken cancellationToken = default)
     {
@@ -16,6 +18,7 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
     }
 
     [HttpGet("visits")]
+    [Authorize]
     public async Task<ActionResult<IReadOnlyList<VisitDto>>> GetVisits(
         [FromQuery] DateOnly? from = null,
         [FromQuery] DateOnly? to = null,
@@ -26,6 +29,7 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
     }
 
     [HttpPost("visits")]
+    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<VisitDto>> CreateVisit(
         [FromBody] CreateVisitRequest req,
         CancellationToken cancellationToken = default)
@@ -45,6 +49,7 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
     }
 
     [HttpPut("visits/{id:int}")]
+    [Authorize(Roles = "Admin,Librarian")]
     [ProducesResponseType(typeof(VisitDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -69,6 +74,7 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
     }
 
     [HttpDelete("visits/{id:int}")]
+    [Authorize(Roles = "Admin,Librarian")]
     public async Task<IActionResult> DeleteVisit(int id, CancellationToken cancellationToken = default)
     {
         var deleted = await attendanceService.SoftDeleteVisitAsync(id, cancellationToken);

@@ -24,7 +24,7 @@ public interface IBookService
 
 public sealed class BookService(TecNMDbContext db) : IBookService
 {
-    private const int MinimumStartingFolio = 5000;
+    private const int MinimumStartingFolio = 5001;
 
     /// <summary>
     /// Normaliza texto removiendo acentos/diacríticos y convirtiendo a minúsculas
@@ -78,7 +78,10 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             }
         }
 
-        var candidate = MinimumStartingFolio;
+        var candidate = usedNumbers.Count > 0
+            ? Math.Max(MinimumStartingFolio, usedNumbers.Max() + 1)
+            : MinimumStartingFolio;
+
         while (usedNumbers.Contains(candidate))
         {
             candidate++;
@@ -236,16 +239,38 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             assignedFolio = requestedFolio;
         }
 
-        var shelfId = req.ShelfId > 0 ? req.ShelfId : 1;
-        if (!string.IsNullOrWhiteSpace(req.ShelfName))
+        var shelf = await db.Shelves
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s =>
+                s.IdStatus
+                && s.EstanteNumber == req.EstanteNumber
+                && s.ColumnNumber == req.ColumnNumber
+                && s.LevelNumber == req.LevelNumber);
+
+        if (shelf is null)
         {
-            var resolvedShelf = await ResolveOrCreateShelfAsync(req.ShelfName);
-            shelfId = resolvedShelf.Id;
+            return (null, $"La combinación de estante ({req.EstanteNumber}.{req.ColumnNumber}.{req.LevelNumber}) no existe en la base de datos.", false);
         }
 
-        if (req.StatusId is not (1 or 5))
+        var topicExists = await db.Topics
+            .AsNoTracking()
+            .AnyAsync(t => t.Id == req.TopicId && t.IdStatus);
+
+        if (!topicExists)
         {
-            return (null, "Un ejemplar de nuevo ingreso solo puede registrarse con estatus inicial 'Disponible' o 'En catálogo'.", false);
+            return (null, $"El tema con TopicId {req.TopicId} no existe en la base de datos.", false);
+        }
+
+        var resolvedStatusId = req.InitialStatus.Trim() switch
+        {
+            "Disponible" => 1,
+            "En Catálogo" => 5,
+            _ => 0
+        };
+
+        if (resolvedStatusId == 0)
+        {
+            return (null, "El estado inicial solo acepta 'Disponible' o 'En Catálogo'.", false);
         }
 
         var book = new Book
@@ -254,15 +279,25 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             Author = req.Author?.Trim(),
             Note = req.Note?.Trim(),
             Folio = assignedFolio,
-            Dewey = string.IsNullOrWhiteSpace(req.Dewey) ? "000" : req.Dewey.Trim(),
-            Cutter = string.IsNullOrWhiteSpace(req.Cutter) ? ".A00" : req.Cutter.Trim(),
-            StatusId = req.StatusId is >= 1 and <= 5 ? req.StatusId : 1,
-            ShelfId = shelfId,
+            Isbn = req.Isbn.Trim(),
+            Dewey = req.Dewey.Trim(),
+            Cutter = req.Cutter.Trim(),
+            StatusId = resolvedStatusId,
+            ShelfId = shelf.Id,
             DateCreate = DateTime.UtcNow,
             IdStatus = true
         };
 
         db.Books.Add(book);
+        await db.SaveChangesAsync();
+
+        db.BookTopics.Add(new BookTopic
+        {
+            BookId = book.Id,
+            TopicId = req.TopicId,
+            DateCreate = DateTime.UtcNow,
+            IdStatus = true
+        });
         await db.SaveChangesAsync();
 
         if (req.Topics is { Count: > 0 })
@@ -402,7 +437,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
     {
         var shelves = await db.Shelves
             .AsNoTracking()
-            .Select(s => new ShelfDto(s.Id, s.Name))
+            .Select(s => new ShelfDto(s.Id, s.Name, s.EstanteNumber, s.ColumnNumber, s.LevelNumber))
             .ToListAsync();
 
         return shelves
@@ -436,17 +471,21 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             return (null, $"El estante '{CleanShelfCode(existing.Name)}' ya existe en el catálogo.", true);
         }
 
+        var (rack, col, level) = ParseShelfCoordinates(code);
         var formattedName = $"Estante {code}";
         var newShelf = new Shelf
         {
             Name = formattedName,
+            EstanteNumber = rack,
+            ColumnNumber = col,
+            LevelNumber = level,
             DateCreate = DateTime.UtcNow,
             IdStatus = true
         };
 
         db.Shelves.Add(newShelf);
         await db.SaveChangesAsync();
-        return (new ShelfDto(newShelf.Id, newShelf.Name), null, false);
+        return (new ShelfDto(newShelf.Id, newShelf.Name, newShelf.EstanteNumber, newShelf.ColumnNumber, newShelf.LevelNumber), null, false);
     }
 
     private static string CleanShelfCode(string rawName)
