@@ -5,24 +5,6 @@ import type {
   LoanRecord,
 } from '../types/circulation'
 
-export interface BorrowerLookupDto {
-  matricula: string
-  nombre: string
-  carrera: string
-  semestre?: string | null
-  tipo: string
-  correo: string
-  turno: string
-  prestamosActivos: number
-}
-
-export async function lookupBorrower(query: string): Promise<BorrowerLookupDto | null> {
-  const response = await http.get<BorrowerLookupDto>('/circulation/students', {
-    params: { query },
-  })
-  return response.data ?? null
-}
-
 export async function getCirculationSummary(): Promise<CirculationSummaryApiDto> {
   const response = await http.get<CirculationSummaryApiDto>('/circulation/loans')
   return response.data

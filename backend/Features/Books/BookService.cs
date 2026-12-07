@@ -249,7 +249,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
 
         if (shelf is null)
         {
-            return (null, "La posición seleccionada no existe", false);
+            return (null, $"La combinación de estante ({req.EstanteNumber}.{req.ColumnNumber}.{req.LevelNumber}) no existe en la base de datos.", false);
         }
 
         var topicExists = await db.Topics
@@ -525,15 +525,15 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             return false;
         }
 
-        if (col is < 1 or > 10)
+        if (col is < 1 or > 3)
         {
-            error = $"La columna '{col}' no es válida: selecciona un número del 1 al 10.";
+            error = $"La columna '{col}' no es válida: cada estante tiene 3 columnas (1 a 3).";
             return false;
         }
 
-        if (level is < 1 or > 10)
+        if (level is < 1 or > 5)
         {
-            error = $"El nivel '{level}' no es válido: selecciona un número del 1 al 10.";
+            error = $"La repisa '{level}' no es válida: cada columna tiene 5 repisas (1 a 5).";
             return false;
         }
 
@@ -710,8 +710,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
                 5 => 100,
                 _ => 50
             },
-            topics,
-            b.Isbn
+            topics
         );
     }
 }

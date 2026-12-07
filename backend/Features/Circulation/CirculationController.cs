@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace TecNM.Api.Features.Circulation;
@@ -5,24 +6,14 @@ namespace TecNM.Api.Features.Circulation;
 [ApiController]
 [Route("api/[controller]")]
 public sealed class CirculationController(
-    ICirculationService circulationService) : ControllerBase
+    ICirculationService circulationService,
+    IStudentDataProvider studentDataProvider) : ControllerBase
 {
-    [HttpGet("students")]
-    public async Task<ActionResult<StudentDataDto>> SearchStudent([FromQuery] string query)
-    {
-        var student = await circulationService.LookupBorrowerAsync(query);
-        if (student is null)
-        {
-            return NotFound(new { message = "Prestatario no encontrado." });
-        }
-
-        return Ok(student);
-    }
-
     [HttpGet("students/{matricula}")]
+    [Authorize]
     public async Task<ActionResult<StudentDataDto>> GetStudentByMatricula(string matricula)
     {
-        var student = await circulationService.LookupBorrowerAsync(matricula);
+        var student = await studentDataProvider.GetByMatriculaAsync(matricula);
         if (student is null)
         {
             return NotFound(new { message = "Matrícula no encontrada." });
@@ -32,6 +23,7 @@ public sealed class CirculationController(
     }
 
     [HttpGet("loans")]
+    [Authorize]
     public async Task<ActionResult> GetCirculationSummary(
         [FromQuery] string? tipoUsuario = null,
         [FromQuery] string? carrera = null,
@@ -48,6 +40,7 @@ public sealed class CirculationController(
     }
 
     [HttpPost("loans")]
+    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<CirculationLoanDto>> CreateLoan([FromBody] CreateLoanRequest req)
     {
         var (loan, error, isConflict) = await circulationService.CreateLoanAsync(req);
@@ -62,6 +55,7 @@ public sealed class CirculationController(
     }
 
     [HttpPut("loans/{id:int}/return")]
+    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<CirculationLoanDto>> ReturnLoan(
         int id,
         [FromBody] ReturnLoanRequest? req = null,
@@ -83,6 +77,7 @@ public sealed class CirculationController(
     }
 
     [HttpPut("loans/{id:int}/renew")]
+    [Authorize(Roles = "Admin,Librarian")]
     public async Task<ActionResult<CirculationLoanDto>> RenewLoan(int id)
     {
         var (loan, error, isNotFound) = await circulationService.RenewLoanAsync(id);

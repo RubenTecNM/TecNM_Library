@@ -7,7 +7,6 @@ import type { BookApiDto } from '../../inventory/types/inventory'
 import {
   createCirculationLoan,
   getCirculationSummary,
-  lookupBorrower,
   renewCirculationLoan,
   returnCirculationLoan,
 } from '../api/circulationApi'
@@ -77,30 +76,9 @@ function normalizeSearchText(text: string): string {
     .replace(/[\u0300-\u036f]/g, '')
 }
 
-function formatDisplayDate(isoDate: string): string {
-  const parts = isoDate.split('-')
-  if (parts.length === 3) {
-    return `${parts[2]}/${parts[1]}/${parts[0]}`
-  }
-  return isoDate
-}
-
-function generateLoanFolio(sequence = 1): string {
+function generateLoanFolio(sequence = 90): string {
   const year = new Date().getFullYear()
-  return `PR-${year}-${String(Math.max(1, sequence)).padStart(4, '0')}`
-}
-
-function extractBookIsbn(book: BookApiDto): string {
-  if (book.isbn && book.isbn.trim()) {
-    return book.isbn.trim()
-  }
-  if (book.note) {
-    const match = book.note.match(/ISBN[:\s#-]*([0-9X-]{10,17})/i)
-    if (match?.[1]) {
-      return match[1].trim()
-    }
-  }
-  return 'N/A'
+  return `#PR-${year}-${String(sequence).padStart(3, '0')}`
 }
 
 const loans = ref<LoanRecord[]>([])
@@ -134,12 +112,12 @@ const borrowerControlNumber = ref('')
 const borrowerEmail = ref('')
 const borrowerType = ref('Alumno')
 const borrowerName = ref('')
-const borrowerMajor = ref('')
+const borrowerMajor = ref('Ing. Informática')
 const borrowerCareerKey = ref('sistemas')
-const borrowerSemester = ref('')
-const borrowerShift = ref('')
+const borrowerSemester = ref('1º')
+const borrowerShift = ref('Matutino')
 const borrowerActiveLoans = ref(0)
-const borrowerReadonly = ref(true)
+const borrowerReadonly = ref(false)
 
 // Book & loan dates form state
 const bookFolio = ref('#4075')
@@ -149,9 +127,7 @@ const bookDewey = ref('005.133')
 const bookCutter = ref('D324e')
 const loanStartDate = ref(toIsoDate(new Date()))
 const loanEndDate = computed(() => addDaysIso(loanStartDate.value, 3))
-const loanStartDateDisplay = computed(() => formatDisplayDate(loanStartDate.value))
-const loanEndDateDisplay = computed(() => formatDisplayDate(loanEndDate.value))
-const generatedLoanFolio = ref(generateLoanFolio(1))
+const generatedLoanFolio = ref(generateLoanFolio(90))
 
 // Receipt modal state
 const showReceiptModal = ref(false)
@@ -173,16 +149,9 @@ const matchedCatalogBook = computed<BookApiDto | undefined>(() => {
   )
 })
 
-watch(borrowerType, (type) => {
-  if (type && type.toLowerCase() !== 'alumno') {
-    borrowerSemester.value = 'N/A'
-  }
-})
-
 watch(matchedCatalogBook, (book) => {
   if (book) {
     bookTitle.value = book.title
-    bookIsbn.value = extractBookIsbn(book)
     bookDewey.value = book.dewey
     bookCutter.value = book.cutter
   }
@@ -199,50 +168,16 @@ function resolveCareerKey(label: string): string {
   return 'sistemas'
 }
 
-async function searchBorrower(rawQuery?: string) {
+function searchBorrower(rawQuery?: string) {
   const query = (rawQuery ?? borrowerSearchQuery.value).trim()
   if (!query) {
-    notify('Por favor ingrese matrícula, correo, nombre, apellidos o número de empleado para buscar.', 'warning')
+    notify('Por favor ingrese matrícula o correo institucional para buscar.', 'warning')
     return
-  }
-
-  try {
-    const found = await lookupBorrower(query)
-    if (found) {
-      borrowerControlNumber.value = found.matricula
-      borrowerEmail.value = found.correo || `${found.matricula.toLowerCase()}@monclova.tecnm.mx`
-      borrowerType.value = found.tipo || 'Alumno'
-      borrowerName.value = found.nombre
-      borrowerMajor.value = found.carrera
-      borrowerCareerKey.value = resolveCareerKey(found.carrera)
-      borrowerSemester.value = borrowerType.value.toLowerCase() === 'alumno' ? (found.semestre || 'N/A') : 'N/A'
-      borrowerShift.value = found.turno || 'Matutino'
-      borrowerActiveLoans.value = found.prestamosActivos ?? 0
-      borrowerReadonly.value = true
-
-      if (borrowerActiveLoans.value >= 3) {
-        notify(
-          `Límite de 3 préstamos alcanzado (${borrowerActiveLoans.value}/3). Devuelva un ejemplar antes de solicitar otro.`,
-          'error',
-        )
-      } else {
-        notify(
-          `Prestatario encontrado: ${found.nombre} (${found.tipo} • ${borrowerActiveLoans.value}/3 préstamos activos).`,
-          'success',
-        )
-      }
-      return
-    }
-  } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 404) {
-      notify('No se encontró ningún prestatario con ese dato. Verifica matrícula, correo, nombre o número de empleado.', 'warning')
-      return
-    }
   }
 
   const clean = query.toLowerCase()
 
-  // Respaldo local si el backend no responde: buscar en préstamos activos cargados
+  // 1. Check real active loans loaded from backend
   const matchingLoans = loans.value.filter(
     (loan) =>
       loan.state !== 'devuelto' &&
@@ -254,11 +189,11 @@ async function searchBorrower(rawQuery?: string) {
     const first = matchingLoans[0]
     borrowerControlNumber.value = first.controlNumber
     borrowerEmail.value = `${first.controlNumber.toLowerCase().replace(/[^a-z0-9]/g, '')}@monclova.tecnm.mx`
-    borrowerType.value = (first as { borrowerType?: string }).borrowerType || (first.controlNumber.toUpperCase().startsWith('EMP') ? 'Docente' : 'Alumno')
+    borrowerType.value = first.controlNumber.toUpperCase().startsWith('EMP') ? 'Docente' : 'Alumno'
     borrowerName.value = first.studentName
     borrowerMajor.value = first.careerLabel.replace(/\s*•\s*BLOQUEO DE INSCRIPCIÓN/i, '')
     borrowerCareerKey.value = first.careerKey || resolveCareerKey(borrowerMajor.value)
-    borrowerSemester.value = borrowerType.value.toLowerCase() === 'alumno' ? 'Vigente' : 'N/A'
+    borrowerSemester.value = borrowerType.value === 'Docente' ? 'N/A' : 'Vigente'
     borrowerShift.value = 'Matutino'
     borrowerActiveLoans.value = matchingLoans.length
     borrowerReadonly.value = true
@@ -277,7 +212,7 @@ async function searchBorrower(rawQuery?: string) {
     return
   }
 
-  // Perfiles demo locales (Alumnos y Personal Institucional)
+  // 2. Demo profiles for quick verification (1 libro vs 3 libros)
   if (clean.includes('21050319') || clean.includes('carlos')) {
     borrowerControlNumber.value = '21050319'
     borrowerEmail.value = 'carlos.mendoza@monclova.tecnm.mx'
@@ -311,7 +246,7 @@ async function searchBorrower(rawQuery?: string) {
     return
   }
 
-  if (clean.includes('emp') || clean.includes('garza') || clean.includes('docente') || clean.includes('adm') || clean.includes('dir') || clean.includes('int')) {
+  if (clean.includes('emp') || clean.includes('garza') || clean.includes('docente')) {
     borrowerControlNumber.value = 'EMP-0412'
     borrowerEmail.value = 'fernando.garza@monclova.tecnm.mx'
     borrowerType.value = 'Docente'
@@ -322,11 +257,24 @@ async function searchBorrower(rawQuery?: string) {
     borrowerShift.value = 'Matutino'
     borrowerActiveLoans.value = 2
     borrowerReadonly.value = true
-    notify('Personal institucional verificado (2/3 libros en posesión). Préstamo autorizado.', 'info')
+    notify('Docente institucional verificado (2/3 libros en posesión). Préstamo autorizado.', 'info')
     return
   }
 
-  notify('No se encontró ningún prestatario con ese dato. Verifica matrícula, correo, nombre o número de empleado.', 'warning')
+  // 3. New borrower entry (editable so librarians can register any valid student/staff)
+  const numericMatch = query.match(/[A-Za-z0-9-]+/)
+  const derivedId = numericMatch ? numericMatch[0].toUpperCase() : '21050842'
+  borrowerControlNumber.value = derivedId
+  borrowerEmail.value = query.includes('@') ? query : `${derivedId.toLowerCase()}@monclova.tecnm.mx`
+  borrowerType.value = derivedId.startsWith('EMP') ? 'Docente' : 'Alumno'
+  borrowerName.value = ''
+  borrowerMajor.value = 'Ing. Informática'
+  borrowerCareerKey.value = 'sistemas'
+  borrowerSemester.value = '1º'
+  borrowerShift.value = 'Matutino'
+  borrowerActiveLoans.value = 0
+  borrowerReadonly.value = false
+  notify('Prestatario nuevo (0/3 libros activos). Completa el nombre y datos para registrar el préstamo.', 'info')
 }
 
 function quickLoadDemoStudent(loansCount: 1 | 3) {
@@ -349,7 +297,6 @@ function autofillBookData() {
   const found = matchedCatalogBook.value
   if (found) {
     bookTitle.value = found.title
-    bookIsbn.value = extractBookIsbn(found)
     bookDewey.value = found.dewey
     bookCutter.value = found.cutter
     if (found.statusId !== 1) {
@@ -395,7 +342,7 @@ async function fetchCirculationFromBackend() {
         ...item,
         state: (item.state as LoanState) || 'en_tiempo',
       }))
-      generatedLoanFolio.value = generateLoanFolio(loans.value.length + 1)
+      generatedLoanFolio.value = generateLoanFolio(90 + loans.value.length)
     }
   } catch {
     // Mantiene la lista actual si la API no responde
@@ -490,7 +437,7 @@ async function handleLoanSubmit() {
 
     await Promise.all([fetchCirculationFromBackend(), fetchInventoryCatalogForLoan()])
 
-    const receiptFolio = createdLoan?.loanFolio || generatedLoanFolio.value
+    const receiptFolio = createdLoan ? `#${createdLoan.folio}` : generatedLoanFolio.value
     if (!createdLoan) {
       const newId = Math.max(0, ...loans.value.map((item) => item.id)) + 1
       loans.value.unshift({
@@ -524,7 +471,7 @@ async function handleLoanSubmit() {
       endDate: formatLongDate(loanEndDate.value),
     }
     showReceiptModal.value = true
-    generatedLoanFolio.value = generateLoanFolio(loans.value.length + 1)
+    generatedLoanFolio.value = generateLoanFolio(90 + loans.value.length + 1)
     activeTab.value = 'activos'
     notify(`Préstamo ${receiptFolio} registrado exitosamente.`, 'success')
   } finally {
@@ -693,7 +640,6 @@ function handleEscapeKey(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  loanStartDate.value = toIsoDate(new Date())
   void Promise.all([fetchCirculationFromBackend(), fetchInventoryCatalogForLoan()])
   window.addEventListener('keydown', handleEscapeKey)
 })
@@ -767,7 +713,7 @@ onBeforeUnmount(() => {
                       id="borrowerSearchInput"
                       v-model="borrowerSearchQuery"
                       class="w-full !h-11 !min-h-0 !pl-10 !pr-3.5 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-white text-slate-800 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-                      placeholder="Ingresa matrícula, correo, nombre, apellidos o número de empleado..."
+                      placeholder="Ingresa matrícula escolar o correo institucional (ej. 21050842 o c.mendoza@monclova.tecnm.mx)..."
                       type="text"
                       @keydown.enter.prevent="searchBorrower()"
                     />
@@ -778,7 +724,7 @@ onBeforeUnmount(() => {
                     @click="searchBorrower()"
                   >
                     <span class="material-symbols-outlined text-base">search</span>
-                    <span>Buscar</span>
+                    <span>Consultar</span>
                   </button>
                 </div>
               </div>
@@ -913,17 +859,27 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="circ-col-3">
                   <label class="block font-label-md text-label-md text-slate-700 font-medium mb-1" for="borrowerMajorInput">
-                    Carrera / Área
+                    Carrera
                   </label>
                   <input
+                    v-if="borrowerReadonly"
                     id="borrowerMajorInput"
                     v-model="borrowerMajor"
                     class="w-full !h-11 !min-h-0 !px-3.5 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed focus:outline-none"
                     readonly
                     type="text"
                   />
+                  <select
+                    v-else
+                    id="borrowerMajorInput"
+                    v-model="borrowerCareerKey"
+                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-white text-slate-800 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                    @change="borrowerMajor = CAREER_OPTIONS.find((c) => c.key === borrowerCareerKey)?.label ?? 'Ing. Informática'"
+                  >
+                    <option v-for="c in CAREER_OPTIONS" :key="c.key" :value="c.key">{{ c.label }}</option>
+                  </select>
                 </div>
-                <div v-if="!borrowerType || borrowerType.toLowerCase() === 'alumno'" class="circ-col-2">
+                <div class="circ-col-2">
                   <label class="block font-label-md text-label-md text-slate-700 font-medium mb-1" for="borrowerSemesterInput">
                     Semestre
                   </label>
@@ -998,9 +954,8 @@ onBeforeUnmount(() => {
                   <input
                     id="bookTitleInput"
                     v-model="bookTitle"
-                    class="w-full !h-11 !min-h-0 !px-3.5 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed focus:outline-none"
+                    class="w-full !h-11 !min-h-0 !px-3.5 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:border-primary focus:outline-none"
                     placeholder="Nombre del ejemplar"
-                    readonly
                     required
                     type="text"
                   />
@@ -1012,9 +967,8 @@ onBeforeUnmount(() => {
                   <input
                     id="bookIsbnInput"
                     v-model="bookIsbn"
-                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed focus:outline-none"
+                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:border-primary focus:outline-none"
                     placeholder="Ej. 978-607-481-890-1"
-                    readonly
                     type="text"
                   />
                 </div>
@@ -1029,9 +983,8 @@ onBeforeUnmount(() => {
                   <input
                     id="bookDeweyInput"
                     v-model="bookDewey"
-                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed focus:outline-none"
+                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:border-primary focus:outline-none"
                     placeholder="Ej. 005.133"
-                    readonly
                     type="text"
                   />
                 </div>
@@ -1042,9 +995,8 @@ onBeforeUnmount(() => {
                   <input
                     id="bookCutterInput"
                     v-model="bookCutter"
-                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed focus:outline-none"
+                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:border-primary focus:outline-none"
                     placeholder="Ej. D324e"
-                    readonly
                     type="text"
                   />
                 </div>
@@ -1054,10 +1006,9 @@ onBeforeUnmount(() => {
                   </label>
                   <input
                     id="loanStartDate"
-                    :value="loanStartDateDisplay"
-                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed focus:outline-none"
-                    readonly
-                    type="text"
+                    v-model="loanStartDate"
+                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 focus:border-primary focus:outline-none text-slate-700 bg-slate-50"
+                    type="date"
                   />
                 </div>
                 <div class="circ-col-3">
@@ -1067,11 +1018,11 @@ onBeforeUnmount(() => {
                   </label>
                   <input
                     id="loanEndDate"
-                    :value="loanEndDateDisplay"
+                    :value="loanEndDate"
                     class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-primary font-semibold cursor-not-allowed focus:outline-none"
                     readonly
                     required
-                    type="text"
+                    type="date"
                   />
                 </div>
               </div>
@@ -1208,7 +1159,7 @@ onBeforeUnmount(() => {
                       loan.isOverdue ? 'text-red-700' : 'text-primary',
                     ]"
                   >
-                    {{ loan.loanFolio || `#${loan.folio}` }}
+                    #{{ loan.folio }}
                   </td>
                   <td class="py-4 px-4">
                     <div class="flex flex-col">

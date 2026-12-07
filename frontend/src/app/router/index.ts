@@ -9,12 +9,6 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     {
-      path: '/login',
-      name: 'login',
-      component: () => import('../../modules/session/views/SessionView.vue'),
-      meta: { title: 'Iniciar sesión', public: true },
-    },
-    {
       path: '/',
       component: () => import('../layouts/MainLayout.vue'),
       children: [
@@ -45,7 +39,6 @@ const router = createRouter({
   },
 })
 
-// Guardia de autenticación pausada temporalmente para pruebas libres de módulos
 router.afterEach((to) => {
   const title = typeof to.meta.title === 'string' ? to.meta.title : 'Proyecto'
   document.title = `${title} | TecNM`

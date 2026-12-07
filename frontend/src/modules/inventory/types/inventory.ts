@@ -21,7 +21,6 @@ export interface BookApiDto {
   note?: string | null
   author?: string | null
   folio: string
-  isbn?: string | null
   dewey: string
   cutter: string
   statusId: number
@@ -58,17 +57,11 @@ export interface CreateBookPayload {
   title: string
   author?: string
   note?: string
-  folio?: string
-  isbn: string
+  folio: string
   dewey: string
   cutter: string
-  initialStatus: string
-  estanteNumber: number
-  columnNumber: number
-  levelNumber: number
-  topicId: number
-  statusId?: number
-  shelfId?: number
+  statusId: number
+  shelfId: number
   shelfName?: string
   topics?: string[]
 }
@@ -96,7 +89,6 @@ export interface BookItem {
   author: string
   note: string
   folio: string
-  isbn?: string | null
   dewey: string
   cutter: string
   shelf: string

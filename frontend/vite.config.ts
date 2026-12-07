@@ -9,7 +9,6 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': { target: 'http://localhost:6060', changeOrigin: true },
-      '/auth': { target: 'http://localhost:6060', changeOrigin: true },
     },
   },
 })

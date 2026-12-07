@@ -16,8 +16,7 @@ public record BookDto(
     string ShelfName,
     string AvailableText,
     int AvailabilityPercent,
-    IReadOnlyList<string> Topics,
-    string? Isbn = null
+    IReadOnlyList<string> Topics
 );
 
 public record BookMetricsDto(

@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import ThemeToggleButton from '../../shared/components/ThemeToggleButton.vue'
 import { useTheme } from '../../shared/composables/useTheme'
-import { useAuthStore } from '../../shared/stores/authStore'
 import tecnmIsologo from '../../shared/assets/tecnm-isologo.svg'
 
 interface NavItem {
@@ -11,13 +10,10 @@ interface NavItem {
   icon: string
   to?: string
   routeName?: string
-  requiresStaff?: boolean
 }
 
 const route = useRoute()
-const router = useRouter()
 const mobileMenuOpen = ref(false)
-const auth = useAuthStore()
 useTheme()
 
 const navItems: NavItem[] = [
@@ -32,34 +28,26 @@ const navItems: NavItem[] = [
     icon: 'sync_alt',
     to: '/circulation',
     routeName: 'circulation',
-    requiresStaff: true,
   },
   {
     label: 'Devolución',
     icon: 'assignment_return',
     to: '/returns',
     routeName: 'returns',
-    requiresStaff: true,
   },
   {
     label: 'Asistencia',
     icon: 'person_check',
     to: '/attendance',
     routeName: 'attendance',
-    requiresStaff: true,
   },
   {
     label: 'Panel',
     icon: 'grid_view',
     to: '/dashboard',
     routeName: 'dashboard',
-    requiresStaff: true,
   },
 ]
-
-const visibleNavItems = computed(() =>
-  navItems.filter((item) => !item.requiresStaff || auth.canManageBooks.value),
-)
 
 function isActive(item: NavItem): boolean {
   if (!item.routeName) return false
@@ -68,12 +56,6 @@ function isActive(item: NavItem): boolean {
 
 function closeMobileMenu() {
   mobileMenuOpen.value = false
-}
-
-async function handleLogout() {
-  await auth.logout()
-  closeMobileMenu()
-  await router.push('/login')
 }
 
 function handleEscape(event: KeyboardEvent) {
@@ -161,7 +143,7 @@ onBeforeUnmount(() => {
         </div>
 
         <nav class="flex flex-col gap-1.5" aria-label="Módulos de Gestión">
-          <template v-for="item in visibleNavItems" :key="item.label">
+          <template v-for="item in navItems" :key="item.label">
             <RouterLink
               v-if="item.to"
               :to="item.to"
@@ -211,10 +193,10 @@ onBeforeUnmount(() => {
           </div>
           <div class="flex flex-col overflow-hidden">
             <span class="font-label-md text-label-md text-on-primary font-medium truncate">
-              {{ auth.name }}
+              Lic. M. Rodríguez
             </span>
             <span class="font-label-sm text-label-sm text-primary-fixed-dim truncate">
-              {{ auth.roleLabel }}
+              Administradora del Sistema
             </span>
           </div>
         </div>
@@ -223,17 +205,12 @@ onBeforeUnmount(() => {
             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
             En línea
           </span>
-          <button
-            type="button"
-            class="inline-flex items-center justify-center text-primary-fixed-dim hover:text-on-primary transition-colors cursor-pointer"
+          <span
+            class="material-symbols-outlined text-[18px] cursor-pointer hover:text-on-primary transition-colors"
             title="Cerrar sesión"
-            aria-label="Cerrar sesión"
-            @click="handleLogout"
           >
-            <span class="material-symbols-outlined text-[18px]">
-              logout
-            </span>
-          </button>
+            logout
+          </span>
         </div>
       </div>
     </aside>

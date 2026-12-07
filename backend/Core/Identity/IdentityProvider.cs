@@ -18,7 +18,7 @@ public sealed class MockIdentityProvider : IIdentityProvider
     {
         ["admin-token"] = new(1, "ADM-001", "Admin", "Administrador TecNM"),
         ["librarian-token"] = new(2, "BIB-001", "Librarian", "Lic. Martha Elena Vázquez Torres"),
-        ["reader-token"] = new(3, "21050001", "Reader", "Carlos Eduardo Hernández López"),
+        ["student-token"] = new(3, "21050001", "Student", "Carlos Eduardo Hernández López"),
     };
 
     public Task<UserSession?> ValidateTokenAsync(string token, CancellationToken cancellationToken = default)

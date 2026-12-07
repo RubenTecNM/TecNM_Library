@@ -2,13 +2,11 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using TecNM.Api.Core.Identity;
-using TecNM.Api.Core.RealTime;
 using TecNM.Api.Data;
 using TecNM.Api.Features.Attendance;
 using TecNM.Api.Features.Books;
 using TecNM.Api.Features.Circulation;
 using TecNM.Api.Features.Dashboard;
-using TecNM.Api.Features.RemoteAuth;
 
 const string FrontendCors = "Frontend";
 
@@ -67,7 +65,7 @@ builder.Services.AddSwaggerGen(options =>
         Scheme = "bearer",
         BearerFormat = "Token",
         In = ParameterLocation.Header,
-        Description = "Tokens Mock de TecNM_LoginControl: admin-token | librarian-token | reader-token"
+        Description = "Tokens Mock de TecNM_LoginControl: admin-token | librarian-token | student-token"
     });
 
     options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
@@ -75,14 +73,6 @@ builder.Services.AddSwaggerGen(options =>
         [new OpenApiSecuritySchemeReference(MockBearerAuthenticationHandler.SchemeName, document)] = []
     });
 });
-builder.Services.Configure<RemoteAuthOptions>(
-    configuration.GetSection(RemoteAuthOptions.SectionName));
-builder.Services.AddHttpClient(RemoteAuthService.HttpClientName, client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(15);
-});
-builder.Services.AddSingleton<LocalSessionService>();
-builder.Services.AddScoped<RemoteAuthService>();
 builder.Services.AddSingleton<IIdentityProvider, MockIdentityProvider>();
 builder.Services
     .AddAuthentication(MockBearerAuthenticationHandler.SchemeName)
@@ -90,7 +80,6 @@ builder.Services
         MockBearerAuthenticationHandler.SchemeName,
         null);
 builder.Services.AddAuthorization();
-builder.Services.AddSignalR();
 builder.Services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddScoped<IBookService, BookService>();
 builder.Services.AddScoped<IStudentDataProvider, MockStudentDataProvider>();
@@ -99,7 +88,7 @@ builder.Services.AddScoped<IBooksService, BooksService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddCors(options => options.AddPolicy(FrontendCors, policy =>
-    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
 
@@ -110,9 +99,9 @@ if (!app.Environment.IsDevelopment())
 app.UseCors(FrontendCors);
 app.UseSwagger();
 app.UseSwaggerUI();
-// Autenticación pausada temporalmente para pruebas libres de módulos
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
-app.MapHub<NotificationHub>("/hubs/notifications");
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapControllers();
 
 app.Run();
