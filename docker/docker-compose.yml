@@ -11,8 +11,11 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../database.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ports:
+      - "5433:5432"
     networks:
       - internal_network
+      - public_network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
