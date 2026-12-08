@@ -38,6 +38,7 @@ const toastIsError = ref(false)
 const showToastBanner = ref(false)
 
 let toastTimeout: ReturnType<typeof setTimeout> | null = null
+let pollInterval: ReturnType<typeof setInterval> | null = null
 
 const lastBackupLabel = computed(() =>
   lastBackupAtUtc.value ? formatDateLabel(lastBackupAtUtc.value) : 'Sin respaldos',
@@ -108,25 +109,33 @@ function formatDateLabel(isoUtc: string): string {
   })
 }
 
-async function fetchOverview() {
-  isLoading.value = true
-  loadError.value = null
+async function fetchOverview(silent = false) {
+  if (!silent) {
+    isLoading.value = true
+    loadError.value = null
+  }
   try {
     const data = await getBackupsOverview()
     backups.value = data.backups
     lastBackupAtUtc.value = data.lastBackupAtUtc
     totalBackupsCount.value = data.totalBackups
     totalSizeBytes.value = data.totalSizeBytes
-    autoConfig.enabled = data.schedule.enabled
-    autoConfig.frequency = data.schedule.frequency
-    autoConfig.time = to24HourTime(data.schedule.time)
+    if (!silent) {
+      autoConfig.enabled = data.schedule.enabled
+      autoConfig.frequency = data.schedule.frequency
+      autoConfig.time = to24HourTime(data.schedule.time)
+    }
   } catch (error) {
-    loadError.value = extractErrorMessage(
-      error,
-      'No se pudo consultar el historial de copias de seguridad.',
-    )
+    if (!silent) {
+      loadError.value = extractErrorMessage(
+        error,
+        'No se pudo consultar el historial de copias de seguridad.',
+      )
+    }
   } finally {
-    isLoading.value = false
+    if (!silent) {
+      isLoading.value = false
+    }
   }
 }
 
@@ -229,11 +238,17 @@ function handleEscape(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', handleEscape)
   void fetchOverview()
+  pollInterval = setInterval(() => {
+    if (!document.hidden && !isGenerating.value && !isRestoring.value) {
+      void fetchOverview(true)
+    }
+  }, 15_000)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleEscape)
   if (toastTimeout !== null) clearTimeout(toastTimeout)
+  if (pollInterval !== null) clearInterval(pollInterval)
 })
 </script>
 
@@ -259,7 +274,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="px-3 py-1.5 rounded-lg bg-error text-on-error font-label-md text-label-md cursor-pointer"
-            @click="fetchOverview"
+            @click="fetchOverview()"
           >
             Reintentar
           </button>
