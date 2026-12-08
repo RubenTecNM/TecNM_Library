@@ -56,6 +56,12 @@ const navItems: NavItem[] = [
     to: '/admin',
     routeName: 'admin',
   },
+  {
+    label: 'Copias de Seguridad',
+    icon: 'backup',
+    to: '/admin/backups',
+    routeName: 'admin-backups',
+  },
 ]
 
 const visibleNavItems = computed(() =>

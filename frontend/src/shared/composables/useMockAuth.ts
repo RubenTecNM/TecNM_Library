@@ -21,7 +21,7 @@ export const MOCK_ROLE_OPTIONS: MockRoleConfig[] = [
     token: 'admin-token',
     userName: 'Administrador TecNM',
     roleSubtitle: 'Administrador del Sistema',
-    allowedRoutes: ['admin'],
+    allowedRoutes: ['admin', 'admin-backups'],
     defaultRoute: '/admin',
   },
   {

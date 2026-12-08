@@ -33,6 +33,12 @@ const router = createRouter({
           component: () => import('../../modules/admin/views/AdminPanelView.vue'),
           meta: { title: 'Panel de control' },
         },
+        {
+          path: 'admin/backups',
+          name: 'admin-backups',
+          component: () => import('../../modules/admin/views/BackupsView.vue'),
+          meta: { title: 'Copias de Seguridad' },
+        },
       ],
     },
     {
