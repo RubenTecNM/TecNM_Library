@@ -190,48 +190,63 @@ public sealed class BackupService
                 ?? throw new FileNotFoundException("Archivo de respaldo no encontrado.", filename);
 
             var csb = new NpgsqlConnectionStringBuilder(_connectionString);
+            var tempSqlPath = Path.Combine(Path.GetTempPath(), $"tecnm_restore_{Guid.NewGuid():N}.sql");
 
-            // Cierra conexiones activas a la BD para evitar bloqueos durante la restauración
-            await using (var conn = new NpgsqlConnection(_connectionString))
+            try
             {
-                await conn.OpenAsync(ct);
-                await using var cmd = new NpgsqlCommand(
-                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid();",
-                    conn);
-                await cmd.ExecuteNonQueryAsync(ct);
+                await using (var outStream = File.Create(tempSqlPath))
+                await using (var headerWriter = new StreamWriter(outStream, new UTF8Encoding(false), leaveOpen: true))
+                {
+                    await headerWriter.WriteLineAsync("DROP SCHEMA IF EXISTS public CASCADE;");
+                    await headerWriter.WriteLineAsync("CREATE SCHEMA public;");
+                    await headerWriter.FlushAsync(ct);
+
+                    await using var fileStream = File.OpenRead(path);
+                    await using var gzipStream = new GZipStream(fileStream, CompressionMode.Decompress);
+                    await gzipStream.CopyToAsync(outStream, ct);
+                }
+
+                // Cierra conexiones activas a la BD para evitar bloqueos durante la restauración
+                await using (var conn = new NpgsqlConnection(_connectionString))
+                {
+                    await conn.OpenAsync(ct);
+                    await using var cmd = new NpgsqlCommand(
+                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid();",
+                        conn);
+                    await cmd.ExecuteNonQueryAsync(ct);
+                }
+                NpgsqlConnection.ClearAllPools();
+
+                var psi = BuildPgToolProcess("psql", csb);
+                psi.ArgumentList.Add("-v");
+                psi.ArgumentList.Add("ON_ERROR_STOP=1");
+                psi.ArgumentList.Add("--single-transaction");
+                psi.ArgumentList.Add("-f");
+                psi.ArgumentList.Add(tempSqlPath);
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+
+                using var process = Process.Start(psi)
+                    ?? throw new InvalidOperationException("No se pudo iniciar psql.");
+
+                var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
+                var stderrTask = process.StandardError.ReadToEndAsync(ct);
+
+                await process.WaitForExitAsync(ct);
+                _ = await stdoutTask;
+                var stderr = await stderrTask;
+
+                NpgsqlConnection.ClearAllPools();
+
+                if (process.ExitCode != 0)
+                {
+                    throw new InvalidOperationException(
+                        $"psql falló al restaurar (código {process.ExitCode}): {stderr.Trim()}");
+                }
             }
-            NpgsqlConnection.ClearAllPools();
-
-            var psi = BuildPgToolProcess("psql", csb);
-            psi.ArgumentList.Add("-v");
-            psi.ArgumentList.Add("ON_ERROR_STOP=1");
-            psi.RedirectStandardInput = true;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
-
-            using var process = Process.Start(psi)
-                ?? throw new InvalidOperationException("No se pudo iniciar psql.");
-
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
-            var stderrTask = process.StandardError.ReadToEndAsync(ct);
-
-            await using (var fileStream = File.OpenRead(path))
-            await using (var gzipStream = new GZipStream(fileStream, CompressionMode.Decompress))
+            finally
             {
-                await gzipStream.CopyToAsync(process.StandardInput.BaseStream, ct);
-            }
-            process.StandardInput.Close();
-
-            await process.WaitForExitAsync(ct);
-            _ = await stdoutTask;
-            var stderr = await stderrTask;
-
-            NpgsqlConnection.ClearAllPools();
-
-            if (process.ExitCode != 0)
-            {
-                throw new InvalidOperationException(
-                    $"psql falló al restaurar (código {process.ExitCode}): {stderr.Trim()}");
+                if (File.Exists(tempSqlPath)) File.Delete(tempSqlPath);
             }
         }
         finally
