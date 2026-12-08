@@ -29,7 +29,7 @@ const deletingFilename = ref<string | null>(null)
 const autoConfig = reactive({
   enabled: true,
   frequency: 'Diario',
-  time: '03:00 AM',
+  time: '03:00',
 })
 
 const restoreModalFilename = ref<string | null>(null)
@@ -77,6 +77,24 @@ function formatBytes(bytes: number): string {
   return `${value >= 10 || idx === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[idx]}`
 }
 
+function to24HourTime(value: string): string {
+  const trimmed = value.trim()
+  const match24 = /^(\d{1,2}):(\d{2})$/.exec(trimmed)
+  if (match24) {
+    return `${match24[1].padStart(2, '0')}:${match24[2]}`
+  }
+  const match12 = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(trimmed)
+  if (match12) {
+    let hour = Number.parseInt(match12[1], 10)
+    const minute = match12[2]
+    const period = match12[3].toUpperCase()
+    if (period === 'PM' && hour < 12) hour += 12
+    if (period === 'AM' && hour === 12) hour = 0
+    return `${String(hour).padStart(2, '0')}:${minute}`
+  }
+  return '03:00'
+}
+
 function formatDateLabel(isoUtc: string): string {
   const date = new Date(isoUtc)
   if (Number.isNaN(date.getTime())) return isoUtc
@@ -101,7 +119,7 @@ async function fetchOverview() {
     totalSizeBytes.value = data.totalSizeBytes
     autoConfig.enabled = data.schedule.enabled
     autoConfig.frequency = data.schedule.frequency
-    autoConfig.time = data.schedule.time
+    autoConfig.time = to24HourTime(data.schedule.time)
   } catch (error) {
     loadError.value = extractErrorMessage(
       error,
@@ -138,7 +156,7 @@ async function saveAutoConfig() {
     })
     autoConfig.enabled = saved.enabled
     autoConfig.frequency = saved.frequency
-    autoConfig.time = saved.time
+    autoConfig.time = to24HourTime(saved.time)
     showToast('Configuración de respaldo automático guardada correctamente.')
   } catch (error) {
     showToast(extractErrorMessage(error, 'No se pudo guardar la configuración.'), true)
@@ -381,15 +399,13 @@ onBeforeUnmount(() => {
                   <label class="font-label-md text-label-md text-on-surface-variant" for="time-select">
                     Hora de ejecución
                   </label>
-                  <select
+                  <input
                     id="time-select"
                     v-model="autoConfig.time"
+                    type="time"
+                    required
                     class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface font-body-md text-body-md focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                   >
-                    <option value="03:00 AM">03:00 AM</option>
-                    <option value="01:00 AM">01:00 AM</option>
-                    <option value="11:30 PM">11:30 PM</option>
-                  </select>
                 </div>
               </div>
             </div>
