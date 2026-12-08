@@ -34,6 +34,9 @@ services:
       ASPNETCORE_URLS: http://+:6060
       ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:?Falta POSTGRES_DB en .env};Username=${POSTGRES_USER:?Falta POSTGRES_USER en .env};Password=${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
       Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:-http://localhost:6050,http://127.0.0.1:6050}
+      Backups__Directory: /backups
+    volumes:
+      - backups_data:/backups
     ports:
       - "${TECNM_BACKEND_PORT:-6060}:6060"
     expose:
@@ -71,3 +74,5 @@ networks:
 volumes:
   postgres_data:
     name: tecnm-library-postgres-data
+  backups_data:
+    name: tecnm-library-backups-data

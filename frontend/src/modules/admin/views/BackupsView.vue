@@ -1,52 +1,30 @@
 <script setup lang="ts">
+import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import InstitutionalHeader from '../../../shared/components/InstitutionalHeader.vue'
+import {
+  createManualBackup,
+  deleteBackupFile,
+  downloadBackupFile,
+  getBackupsOverview,
+  restoreBackupFile,
+  updateBackupSchedule,
+  type BackupRecordDto,
+} from '../api/backupsApi'
 
-type BackupType = 'Automático' | 'Manual'
+const backups = ref<BackupRecordDto[]>([])
+const lastBackupAtUtc = ref<string | null>(null)
+const totalBackupsCount = ref(0)
+const totalSizeBytes = ref(0)
 
-interface BackupRecord {
-  id: number
-  filename: string
-  dateLabel: string
-  type: BackupType
-  sizeLabel: string
-  status: 'Completado'
-}
-
-const backups = ref<BackupRecord[]>([
-  {
-    id: 1,
-    filename: 'backup_tecnm_2025_05_14.sql.gz',
-    dateLabel: '14 May 2025, 03:00 AM',
-    type: 'Automático',
-    sizeLabel: '214 MB',
-    status: 'Completado',
-  },
-  {
-    id: 2,
-    filename: 'backup_tecnm_2025_05_13_cierre.sql.gz',
-    dateLabel: '13 May 2025, 05:42 PM',
-    type: 'Manual',
-    sizeLabel: '212 MB',
-    status: 'Completado',
-  },
-  {
-    id: 3,
-    filename: 'backup_tecnm_2025_05_13.sql.gz',
-    dateLabel: '13 May 2025, 03:00 AM',
-    type: 'Automático',
-    sizeLabel: '211 MB',
-    status: 'Completado',
-  },
-])
-
-const lastBackupLabel = ref('Hoy, 03:00 AM')
-const totalBackupsCount = ref(24)
-const storageUsedLabel = ref('4.8 GB')
+const isLoading = ref(false)
+const loadError = ref<string | null>(null)
 
 const backupNote = ref('')
 const isGenerating = ref(false)
-const progressPercent = ref(0)
+const isSavingSchedule = ref(false)
+const isRestoring = ref(false)
+const deletingFilename = ref<string | null>(null)
 
 const autoConfig = reactive({
   enabled: true,
@@ -54,87 +32,136 @@ const autoConfig = reactive({
   time: '03:00 AM',
 })
 
-const autoBackupKpi = computed(() => (autoConfig.enabled ? autoConfig.frequency : 'Desactivado'))
-
 const restoreModalFilename = ref<string | null>(null)
 const toastMessage = ref('')
+const toastIsError = ref(false)
 const showToastBanner = ref(false)
 
-let progressInterval: ReturnType<typeof setInterval> | null = null
-let finishTimeout: ReturnType<typeof setTimeout> | null = null
 let toastTimeout: ReturnType<typeof setTimeout> | null = null
 
-function showToast(message: string) {
+const lastBackupLabel = computed(() =>
+  lastBackupAtUtc.value ? formatDateLabel(lastBackupAtUtc.value) : 'Sin respaldos',
+)
+
+const storageUsedLabel = computed(() => formatBytes(totalSizeBytes.value))
+
+const autoBackupKpi = computed(() => (autoConfig.enabled ? autoConfig.frequency : 'Desactivado'))
+
+function extractErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) {
+    const msg = (error.response?.data as { message?: string } | undefined)?.message
+    if (msg) return msg
+  }
+  return fallback
+}
+
+function showToast(message: string, isError = false) {
   toastMessage.value = message
+  toastIsError.value = isError
   showToastBanner.value = true
   if (toastTimeout !== null) clearTimeout(toastTimeout)
   toastTimeout = setTimeout(() => {
     showToastBanner.value = false
-  }, 3500)
+  }, 3800)
 }
 
-function formatNowForFilename(note: string): string {
-  const now = new Date()
-  const yyyy = now.getFullYear()
-  const mm = String(now.getMonth() + 1).padStart(2, '0')
-  const dd = String(now.getDate()).padStart(2, '0')
-  const slug = note
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 24)
-  return slug ? `backup_tecnm_${yyyy}_${mm}_${dd}_${slug}.sql.gz` : `backup_tecnm_${yyyy}_${mm}_${dd}_manual.sql.gz`
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let idx = 0
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024
+    idx += 1
+  }
+  return `${value >= 10 || idx === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[idx]}`
 }
 
-function formatNowLabel(): string {
-  const now = new Date()
-  const time = now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: true })
-  return `Hoy, ${time}`
+function formatDateLabel(isoUtc: string): string {
+  const date = new Date(isoUtc)
+  if (Number.isNaN(date.getTime())) return isoUtc
+  return date.toLocaleString('es-MX', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  })
 }
 
-function triggerManualBackup() {
+async function fetchOverview() {
+  isLoading.value = true
+  loadError.value = null
+  try {
+    const data = await getBackupsOverview()
+    backups.value = data.backups
+    lastBackupAtUtc.value = data.lastBackupAtUtc
+    totalBackupsCount.value = data.totalBackups
+    totalSizeBytes.value = data.totalSizeBytes
+    autoConfig.enabled = data.schedule.enabled
+    autoConfig.frequency = data.schedule.frequency
+    autoConfig.time = data.schedule.time
+  } catch (error) {
+    loadError.value = extractErrorMessage(
+      error,
+      'No se pudo consultar el historial de copias de seguridad.',
+    )
+  } finally {
+    isLoading.value = false
+  }
+}
+
+async function triggerManualBackup() {
   if (isGenerating.value) return
   isGenerating.value = true
-  progressPercent.value = 0
-
-  progressInterval = setInterval(() => {
-    progressPercent.value = Math.min(100, progressPercent.value + 25)
-    if (progressPercent.value >= 100) {
-      if (progressInterval !== null) {
-        clearInterval(progressInterval)
-        progressInterval = null
-      }
-      finishTimeout = setTimeout(() => {
-        const filename = formatNowForFilename(backupNote.value)
-        const nowLabel = formatNowLabel()
-        backups.value.unshift({
-          id: Date.now(),
-          filename,
-          dateLabel: nowLabel,
-          type: 'Manual',
-          sizeLabel: '215 MB',
-          status: 'Completado',
-        })
-        totalBackupsCount.value += 1
-        lastBackupLabel.value = nowLabel
-        backupNote.value = ''
-        isGenerating.value = false
-        progressPercent.value = 0
-        showToast('Copia de seguridad manual generada y almacenada exitosamente.')
-      }, 350)
-    }
-  }, 250)
+  try {
+    await createManualBackup(backupNote.value)
+    backupNote.value = ''
+    await fetchOverview()
+    showToast('Copia de seguridad manual generada y almacenada exitosamente.')
+  } catch (error) {
+    showToast(extractErrorMessage(error, 'Error al generar la copia de seguridad.'), true)
+  } finally {
+    isGenerating.value = false
+  }
 }
 
-function saveAutoConfig() {
-  showToast('Configuración de respaldo automático guardada correctamente.')
+async function saveAutoConfig() {
+  if (isSavingSchedule.value) return
+  isSavingSchedule.value = true
+  try {
+    const saved = await updateBackupSchedule({
+      enabled: autoConfig.enabled,
+      frequency: autoConfig.frequency,
+      time: autoConfig.time,
+    })
+    autoConfig.enabled = saved.enabled
+    autoConfig.frequency = saved.frequency
+    autoConfig.time = saved.time
+    showToast('Configuración de respaldo automático guardada correctamente.')
+  } catch (error) {
+    showToast(extractErrorMessage(error, 'No se pudo guardar la configuración.'), true)
+  } finally {
+    isSavingSchedule.value = false
+  }
 }
 
-function downloadBackup(filename: string) {
-  showToast(`Descargando ${filename}...`)
+async function downloadBackup(filename: string) {
+  try {
+    const blob = await downloadBackupFile(filename)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    showToast(`Descargando ${filename}...`)
+  } catch (error) {
+    showToast(extractErrorMessage(error, `No se pudo descargar ${filename}.`), true)
+  }
 }
 
 function openRestoreModal(filename: string) {
@@ -142,20 +169,37 @@ function openRestoreModal(filename: string) {
 }
 
 function closeRestoreModal() {
+  if (isRestoring.value) return
   restoreModalFilename.value = null
 }
 
-function confirmRestore() {
-  if (!restoreModalFilename.value) return
+async function confirmRestore() {
+  if (!restoreModalFilename.value || isRestoring.value) return
   const filename = restoreModalFilename.value
-  closeRestoreModal()
-  showToast(`Restauración iniciada desde ${filename}`)
+  isRestoring.value = true
+  try {
+    await restoreBackupFile(filename)
+    restoreModalFilename.value = null
+    showToast(`Base de datos restaurada correctamente desde ${filename}.`)
+  } catch (error) {
+    showToast(extractErrorMessage(error, `Error al restaurar desde ${filename}.`), true)
+  } finally {
+    isRestoring.value = false
+  }
 }
 
-function deleteBackup(item: BackupRecord) {
-  backups.value = backups.value.filter((b) => b.id !== item.id)
-  totalBackupsCount.value = Math.max(0, totalBackupsCount.value - 1)
-  showToast('Respaldo eliminado del historial.')
+async function deleteBackup(item: BackupRecordDto) {
+  if (deletingFilename.value) return
+  deletingFilename.value = item.filename
+  try {
+    await deleteBackupFile(item.filename)
+    await fetchOverview()
+    showToast('Respaldo eliminado del historial.')
+  } catch (error) {
+    showToast(extractErrorMessage(error, 'No se pudo eliminar el respaldo.'), true)
+  } finally {
+    deletingFilename.value = null
+  }
 }
 
 function handleEscape(event: KeyboardEvent) {
@@ -166,12 +210,11 @@ function handleEscape(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', handleEscape)
+  void fetchOverview()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleEscape)
-  if (progressInterval !== null) clearInterval(progressInterval)
-  if (finishTimeout !== null) clearTimeout(finishTimeout)
   if (toastTimeout !== null) clearTimeout(toastTimeout)
 })
 </script>
@@ -188,6 +231,21 @@ onBeforeUnmount(() => {
             Copias de Seguridad y Respaldo del Sistema
           </h2>
         </section>
+
+        <!-- Error de carga -->
+        <div
+          v-if="loadError"
+          class="flex items-center justify-between gap-4 px-4 py-3 rounded-xl bg-error-container/40 border border-error/30 text-error"
+        >
+          <span class="font-body-md text-body-md">{{ loadError }}</span>
+          <button
+            type="button"
+            class="px-3 py-1.5 rounded-lg bg-error text-on-error font-label-md text-label-md cursor-pointer"
+            @click="fetchOverview"
+          >
+            Reintentar
+          </button>
+        </div>
 
         <!-- 4 KPI Cards centradas -->
         <section class="backups-kpi-grid">
@@ -249,21 +307,18 @@ onBeforeUnmount(() => {
                   id="backup-note"
                   v-model="backupNote"
                   type="text"
-                  placeholder="Ej. Cierre de semestre Enero-Junio 2025"
+                  :disabled="isGenerating"
+                  placeholder="Ej. Cierre de semestre Enero-Junio 2026"
                   class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface placeholder:text-outline font-body-md text-body-md focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                 >
               </div>
 
               <div v-if="isGenerating" class="flex flex-col gap-1.5">
                 <div class="flex justify-between font-label-sm text-label-sm text-primary">
-                  <span>Generando paquete cifrado (.sql.gz)...</span>
-                  <span>{{ progressPercent }}%</span>
+                  <span>Exportando y comprimiendo PostgreSQL (.sql.gz)...</span>
                 </div>
                 <div class="w-full h-2 rounded-full bg-surface-container overflow-hidden">
-                  <div
-                    class="h-full bg-primary transition-all duration-300"
-                    :style="{ width: `${progressPercent}%` }"
-                  />
+                  <div class="h-full w-full bg-primary animate-pulse" />
                 </div>
               </div>
             </div>
@@ -278,7 +333,7 @@ onBeforeUnmount(() => {
               @click="triggerManualBackup"
             >
               <span class="material-symbols-outlined text-[20px] text-secondary-container">backup</span>
-              <span>Generar Copia de Seguridad Ahora</span>
+              <span>{{ isGenerating ? 'Generando Respaldo...' : 'Generar Copia de Seguridad Ahora' }}</span>
             </button>
           </div>
 
@@ -341,11 +396,15 @@ onBeforeUnmount(() => {
 
             <button
               type="button"
-              class="w-full h-11 px-5 rounded-lg border border-primary text-primary hover:bg-primary/5 font-label-lg text-label-lg flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.99] cursor-pointer"
+              :disabled="isSavingSchedule"
+              :class="[
+                'w-full h-11 px-5 rounded-lg border border-primary text-primary hover:bg-primary/5 font-label-lg text-label-lg flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.99]',
+                isSavingSchedule ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer',
+              ]"
               @click="saveAutoConfig"
             >
               <span class="material-symbols-outlined text-[20px]">save</span>
-              <span>Guardar Configuración</span>
+              <span>{{ isSavingSchedule ? 'Guardando...' : 'Guardar Configuración' }}</span>
             </button>
           </div>
         </section>
@@ -386,16 +445,26 @@ onBeforeUnmount(() => {
                 </tr>
               </thead>
               <tbody class="divide-y divide-outline-variant/30">
+                <tr v-if="isLoading && backups.length === 0">
+                  <td colspan="6" class="px-6 py-8 text-center font-body-md text-body-md text-on-surface-variant">
+                    Cargando copias de seguridad...
+                  </td>
+                </tr>
                 <tr
                   v-for="item in backups"
-                  :key="item.id"
+                  :key="item.filename"
                   class="hover:bg-surface-container-low/60 transition-colors"
                 >
-                  <td class="px-6 py-4 font-citation-code text-citation-code text-on-surface font-medium">
-                    {{ item.filename }}
+                  <td class="px-6 py-4">
+                    <div class="font-citation-code text-citation-code text-on-surface font-medium">
+                      {{ item.filename }}
+                    </div>
+                    <div v-if="item.note" class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
+                      {{ item.note }}
+                    </div>
                   </td>
                   <td class="px-6 py-4 font-body-sm text-body-sm text-on-surface-variant">
-                    {{ item.dateLabel }}
+                    {{ formatDateLabel(item.createdAtUtc) }}
                   </td>
                   <td class="px-6 py-4">
                     <span
@@ -410,7 +479,7 @@ onBeforeUnmount(() => {
                     </span>
                   </td>
                   <td class="px-6 py-4 font-body-sm text-body-sm text-on-surface">
-                    {{ item.sizeLabel }}
+                    {{ formatBytes(item.sizeBytes) }}
                   </td>
                   <td class="px-6 py-4">
                     <span class="px-2.5 py-1 rounded-full font-label-sm text-label-sm bg-tertiary-fixed/60 text-on-tertiary-fixed-variant">
@@ -437,7 +506,8 @@ onBeforeUnmount(() => {
                       </button>
                       <button
                         type="button"
-                        class="p-1.5 rounded-lg text-error hover:bg-error-container/50 transition-colors cursor-pointer"
+                        :disabled="deletingFilename === item.filename"
+                        class="p-1.5 rounded-lg text-error hover:bg-error-container/50 transition-colors cursor-pointer disabled:opacity-50"
                         title="Eliminar"
                         @click="deleteBackup(item)"
                       >
@@ -446,9 +516,9 @@ onBeforeUnmount(() => {
                     </div>
                   </td>
                 </tr>
-                <tr v-if="backups.length === 0">
+                <tr v-if="!isLoading && backups.length === 0">
                   <td colspan="6" class="px-6 py-8 text-center font-body-md text-body-md text-on-surface-variant">
-                    No hay copias de seguridad registradas en el historial.
+                    Aún no hay copias de seguridad registradas. Genera tu primer respaldo arriba.
                   </td>
                 </tr>
               </tbody>
@@ -472,6 +542,7 @@ onBeforeUnmount(() => {
           </div>
           <button
             type="button"
+            :disabled="isRestoring"
             class="text-on-primary-container hover:text-on-primary transition-colors cursor-pointer"
             @click="closeRestoreModal"
           >
@@ -492,6 +563,7 @@ onBeforeUnmount(() => {
           <div class="flex items-center justify-end gap-3 pt-2">
             <button
               type="button"
+              :disabled="isRestoring"
               class="px-4 h-10 rounded-lg border border-outline-variant text-on-surface hover:bg-surface-container-low font-label-lg text-label-lg transition-colors cursor-pointer"
               @click="closeRestoreModal"
             >
@@ -499,10 +571,11 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="px-4 h-10 rounded-lg bg-primary hover:bg-primary-container text-on-primary border-b-2 border-secondary-container font-label-lg text-label-lg transition-colors cursor-pointer"
+              :disabled="isRestoring"
+              class="px-4 h-10 rounded-lg bg-primary hover:bg-primary-container text-on-primary border-b-2 border-secondary-container font-label-lg text-label-lg transition-colors cursor-pointer disabled:opacity-70"
               @click="confirmRestore"
             >
-              Confirmar Restauración
+              {{ isRestoring ? 'Restaurando...' : 'Confirmar Restauración' }}
             </button>
           </div>
         </div>
@@ -512,9 +585,21 @@ onBeforeUnmount(() => {
     <!-- Notificación Toast -->
     <div
       v-if="showToastBanner"
-      class="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl bg-primary text-on-primary shadow-lg border-l-4 border-secondary-container"
+      :class="[
+        'fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg border-l-4',
+        toastIsError
+          ? 'bg-error text-on-error border-error-container'
+          : 'bg-primary text-on-primary border-secondary-container',
+      ]"
     >
-      <span class="material-symbols-outlined text-secondary-container">check_circle</span>
+      <span
+        :class="[
+          'material-symbols-outlined',
+          toastIsError ? 'text-on-error' : 'text-secondary-container',
+        ]"
+      >
+        {{ toastIsError ? 'error' : 'check_circle' }}
+      </span>
       <span class="font-label-lg text-label-lg">{{ toastMessage }}</span>
     </div>
   </div>

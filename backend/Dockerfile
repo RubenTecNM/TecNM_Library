@@ -3,12 +3,15 @@ FROM debian:13
 
 WORKDIR /app
 
-# 1. Instalar dependencias del sistema requeridas en Debian 13
+# 1. Instalar dependencias del sistema y cliente PostgreSQL 19 (pg_dump / psql) en Debian 13
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     libicu-dev \
     libssl-dev \
+    postgresql-common \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-client-19 \
     && rm -rf /var/lib/apt/lists/*
 
 # 2. Instalar .NET 10 directamente dentro de Debian 13 usando el instalador oficial de Microsoft
