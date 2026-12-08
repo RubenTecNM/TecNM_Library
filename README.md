@@ -26,6 +26,7 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 | **🔄 Circulación y Préstamos** | Registro de préstamos y devoluciones con fechas de inicio/vencimiento (`DATE`), alertas de estatus (*En Tiempo*, *Vence Hoy*, *Vencido*, *Devuelto*) y padrón institucional validado de prestamistas (`Borrower`). |
 | **🪪 Registro de Asistencias** | Control diario de entradas independiente del módulo de préstamos: fecha bloqueada al día actual con sello de hora local de Monclova desde el servidor, catálogo normalizado de 7 carreras (`Major`) que se deshabilita automáticamente para *Docente*, *Administrativo* y *Otro*, filtros por rango, paginación, anulación con borrado lógico y exportación CSV. |
 | **🛡️ Auditoría y Seguridad** | Base de datos en **3FN** con campos de auditoría obligatorios, borrado lógico (`idStatus BIT(1)`), tabla particionada `AuditLog` con triggers automáticos, credenciales estrictamente mediante `.env` y autenticación delegada a `TecNM_LoginControl`. |
+| **💾 Copias de Seguridad** | Respaldo manual y automático programable (`Diario`, `Semanal`, `Mensual` con hora personalizable) mediante `pg_dump` comprimido (`.sql.gz`), descarga, eliminación y restauración atómica (`psql --single-transaction`) en volumen Docker dedicado `backups_data`. Ver **[docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md)**. |
 
 ---
 
@@ -163,6 +164,7 @@ erDiagram
 | **Asistencias** | `POST` | `/api/attendance/visits` | Registra una nueva visita (sello de hora local de Monclova en servidor). |
 | **Asistencias** | `DELETE` | `/api/attendance/visits/{id}` | Anulación de visita mediante borrado lógico (`idStatus = B'0'`). |
 | **Circulación** | `GET / POST` | `/api/circulation` | Gestión de préstamos activos y registro de devoluciones. |
+| **Copias de Seguridad** | `GET / POST / PUT / DELETE` | `/api/backups` | Respaldos `.sql.gz`, descarga, restauración atómica y programación automática. Ver [docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md). |
 
 ---
 
@@ -241,6 +243,7 @@ TecNM_Library/
 │   │   └── TecNMDbContext.cs       # Mapeo EF Core, filtros soft-delete y BitArray
 │   ├── Features/
 │   │   ├── Attendance/             # Controlador, servicio y DTOs de Asistencias
+│   │   ├── Backups/                # Copias de seguridad (pg_dump/psql + scheduler)
 │   │   ├── Books/                  # Entidades del dominio y servicio de Inventario
 │   │   ├── Circulation/            # Lógica de préstamos y devoluciones
 │   │   └── Dashboard/              # API analítica consolidada (/api/dashboard)
@@ -250,6 +253,7 @@ TecNM_Library/
 │   └── src/
 │       ├── app/                    # Router y layout institucional (MainLayout)
 │       ├── modules/
+│       │   ├── admin/              # Panel de control y Copias de Seguridad (backupsApi.ts)
 │       │   ├── attendance/         # Registro de Asistencias + attendanceApi.ts
 │       │   ├── circulation/        # Préstamos y devoluciones
 │       │   ├── dashboard/          # Dashboard General + dashboardApi.ts
@@ -260,6 +264,7 @@ TecNM_Library/
 ├── docs/                           # Documentación técnica y bitácora del proyecto
 │   ├── API_Reference.md            # Documentación completa de las 5 APIs (23 endpoints)
 │   ├── API_Dashboard.md            # Especificación detallada de GET /api/dashboard
+│   ├── COPIAS_DE_SEGURIDAD.md      # Arquitectura, endpoints y operación de respaldos
 │   └── Bitácora Odeth.md           # Registro cronológico completo de cambios
 ├── compose.yaml                    # Orquestación principal (PostgreSQL + API + Nginx)
 ├── database.sql                    # Esquema 3FN, semillas, vistas y triggers de auditoría
