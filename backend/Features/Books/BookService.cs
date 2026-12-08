@@ -135,6 +135,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
                 var normDewey = NormalizeSearchText(b.Dewey);
                 var normCutter = NormalizeSearchText(b.Cutter);
                 var normFolio = NormalizeSearchText(NormalizeFolio(b.Folio));
+                var normIsbn = NormalizeSearchText(b.Isbn).Replace("-", "");
                 var normShelf = NormalizeSearchText(b.Shelf?.Name);
                 var normTopics = string.Join(' ', b.BookTopics
                     .Where(bt => bt.Topic != null)
@@ -154,6 +155,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
                         || normAuthor.Contains(t, StringComparison.Ordinal)
                         || normNote.Contains(t, StringComparison.Ordinal)
                         || normCutter.Contains(t, StringComparison.Ordinal)
+                        || normIsbn.Contains(t.Replace("-", ""), StringComparison.Ordinal)
                         || normShelf.Contains(t, StringComparison.Ordinal)
                         || normTopics.Contains(t, StringComparison.Ordinal))
                 };
@@ -716,7 +718,8 @@ public sealed class BookService(TecNMDbContext db) : IBookService
                 5 => 100,
                 _ => 50
             },
-            topics
+            topics,
+            b.Isbn
         );
     }
 }

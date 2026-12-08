@@ -30,6 +30,7 @@ export interface BookApiDto {
   availableText: string
   availabilityPercent: number
   topics?: string[] | null
+  isbn?: string | null
 }
 
 export interface BookMetricsApiDto {

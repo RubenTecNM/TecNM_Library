@@ -8,7 +8,8 @@ public record StudentDataDto(
     string Tipo,
     string Correo = "",
     string Turno = "Matutino",
-    int PrestamosActivos = 0
+    int PrestamosActivos = 0,
+    string AreaDepartamento = "N/A"
 );
 
 public record CirculationLoanDto(
