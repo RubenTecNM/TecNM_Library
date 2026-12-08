@@ -2,7 +2,7 @@ name: tecnm-library-replication
 
 services:
   db_master:
-    image: postgres:17.4
+    image: postgres:19
     container_name: tecnm-library-postgres-master
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env}
@@ -21,7 +21,7 @@ services:
       - "-c"
       - "hot_standby_feedback=on"
     volumes:
-      - postgres_master_data:/var/lib/postgresql/data
+      - postgres_master_data:/var/lib/postgresql
       - ../database.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     networks:
       - internal_network
@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
 
   db_replica:
-    image: postgres:17.4
+    image: postgres:19
     container_name: tecnm-library-postgres-replica
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env}
@@ -45,7 +45,7 @@ services:
       - "-c"
       - "hot_standby=on"
     volumes:
-      - postgres_replica_data:/var/lib/postgresql/data
+      - postgres_replica_data:/var/lib/postgresql
     networks:
       - internal_network
     depends_on:
