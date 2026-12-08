@@ -8,6 +8,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env}
       POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER en .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      TZ: America/Monterrey
     volumes:
       - postgres_data:/var/lib/postgresql
       - ../database.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -35,6 +36,7 @@ services:
       ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:?Falta POSTGRES_DB en .env};Username=${POSTGRES_USER:?Falta POSTGRES_USER en .env};Password=${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
       Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:-http://localhost:6050,http://127.0.0.1:6050}
       Backups__Directory: /backups
+      TZ: America/Monterrey
     volumes:
       - backups_data:/backups
     ports:
