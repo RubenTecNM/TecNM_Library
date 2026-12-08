@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import InstitutionalHeader from '../../../shared/components/InstitutionalHeader.vue'
 import {
   createManualBackup,
@@ -8,7 +8,6 @@ import {
   downloadBackupFile,
   getBackupsOverview,
   restoreBackupFile,
-  updateBackupSchedule,
   type BackupRecordDto,
 } from '../api/backupsApi'
 
@@ -22,15 +21,8 @@ const loadError = ref<string | null>(null)
 
 const backupNote = ref('')
 const isGenerating = ref(false)
-const isSavingSchedule = ref(false)
 const isRestoring = ref(false)
 const deletingFilename = ref<string | null>(null)
-
-const autoConfig = reactive({
-  enabled: true,
-  frequency: 'Diario',
-  time: '03:00',
-})
 
 const restoreModalFilename = ref<string | null>(null)
 const toastMessage = ref('')
@@ -45,8 +37,6 @@ const lastBackupLabel = computed(() =>
 )
 
 const storageUsedLabel = computed(() => formatBytes(totalSizeBytes.value))
-
-const autoBackupKpi = computed(() => (autoConfig.enabled ? autoConfig.frequency : 'Desactivado'))
 
 function extractErrorMessage(error: unknown, fallback: string): string {
   if (axios.isAxiosError(error)) {
@@ -78,24 +68,6 @@ function formatBytes(bytes: number): string {
   return `${value >= 10 || idx === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[idx]}`
 }
 
-function to24HourTime(value: string): string {
-  const trimmed = value.trim()
-  const match24 = /^(\d{1,2}):(\d{2})$/.exec(trimmed)
-  if (match24) {
-    return `${match24[1].padStart(2, '0')}:${match24[2]}`
-  }
-  const match12 = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(trimmed)
-  if (match12) {
-    let hour = Number.parseInt(match12[1], 10)
-    const minute = match12[2]
-    const period = match12[3].toUpperCase()
-    if (period === 'PM' && hour < 12) hour += 12
-    if (period === 'AM' && hour === 12) hour = 0
-    return `${String(hour).padStart(2, '0')}:${minute}`
-  }
-  return '03:00'
-}
-
 function formatDateLabel(isoUtc: string): string {
   const date = new Date(isoUtc)
   if (Number.isNaN(date.getTime())) return isoUtc
@@ -120,11 +92,6 @@ async function fetchOverview(silent = false) {
     lastBackupAtUtc.value = data.lastBackupAtUtc
     totalBackupsCount.value = data.totalBackups
     totalSizeBytes.value = data.totalSizeBytes
-    if (!silent) {
-      autoConfig.enabled = data.schedule.enabled
-      autoConfig.frequency = data.schedule.frequency
-      autoConfig.time = to24HourTime(data.schedule.time)
-    }
   } catch (error) {
     if (!silent) {
       loadError.value = extractErrorMessage(
@@ -151,26 +118,6 @@ async function triggerManualBackup() {
     showToast(extractErrorMessage(error, 'Error al generar la copia de seguridad.'), true)
   } finally {
     isGenerating.value = false
-  }
-}
-
-async function saveAutoConfig() {
-  if (isSavingSchedule.value) return
-  isSavingSchedule.value = true
-  try {
-    const saved = await updateBackupSchedule({
-      enabled: autoConfig.enabled,
-      frequency: autoConfig.frequency,
-      time: autoConfig.time,
-    })
-    autoConfig.enabled = saved.enabled
-    autoConfig.frequency = saved.frequency
-    autoConfig.time = to24HourTime(saved.time)
-    showToast('Configuración de respaldo automático guardada correctamente.')
-  } catch (error) {
-    showToast(extractErrorMessage(error, 'No se pudo guardar la configuración.'), true)
-  } finally {
-    isSavingSchedule.value = false
   }
 }
 
@@ -280,7 +227,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <!-- 4 KPI Cards centradas -->
+        <!-- 3 KPI Cards centradas -->
         <section class="backups-kpi-grid">
           <div class="ambient-card bg-surface-container-lowest border border-outline-variant/60 rounded-2xl p-5 flex flex-col items-center text-center gap-2 transition-all duration-200">
             <div class="w-10 h-10 rounded-xl bg-primary-fixed flex items-center justify-center text-primary mb-1">
@@ -305,62 +252,42 @@ onBeforeUnmount(() => {
             <span class="font-label-md text-label-md text-on-surface-variant">Espacio Utilizado</span>
             <span class="font-headline-md text-headline-md text-on-surface font-bold">{{ storageUsedLabel }}</span>
           </div>
-
-          <div class="ambient-card bg-surface-container-lowest border border-outline-variant/60 rounded-2xl p-5 flex flex-col items-center text-center gap-2 transition-all duration-200">
-            <div class="w-10 h-10 rounded-xl bg-primary-fixed flex items-center justify-center text-primary mb-1">
-              <span class="material-symbols-outlined">autorenew</span>
-            </div>
-            <span class="font-label-md text-label-md text-on-surface-variant">Respaldo Automático</span>
-            <span class="font-headline-md text-headline-md text-on-surface font-bold">{{ autoBackupKpi }}</span>
-          </div>
         </section>
 
-        <!-- Dos paneles principales -->
-        <section class="backups-panels-grid">
-          <!-- Panel Izquierdo: Generar Respaldo Manual -->
-          <div class="ambient-card bg-surface-container-lowest border border-outline-variant/60 rounded-2xl p-6 flex flex-col justify-between gap-5">
-            <div class="flex flex-col gap-4">
-              <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-lg bg-primary-fixed flex items-center justify-center text-primary shrink-0">
-                  <span class="material-symbols-outlined text-[20px]">cloud_upload</span>
-                </div>
-                <div>
-                  <h3 class="font-headline-sm text-headline-sm text-on-surface">Generar Respaldo Manual</h3>
-                  <p class="font-body-sm text-body-sm text-on-surface-variant">
-                    Genere una copia comprimida completa de la base de datos.
-                  </p>
-                </div>
-              </div>
+        <!-- Panel principal: Generar Respaldo Manual (ancho completo) -->
+        <section class="ambient-card bg-surface-container-lowest border border-outline-variant/60 rounded-2xl p-6 flex flex-col gap-5">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-lg bg-primary-fixed flex items-center justify-center text-primary shrink-0">
+              <span class="material-symbols-outlined text-[22px]">cloud_upload</span>
+            </div>
+            <div>
+              <h3 class="font-headline-sm text-headline-sm text-on-surface">Generar Respaldo Manual</h3>
+              <p class="font-body-sm text-body-sm text-on-surface-variant">
+                Genere una copia comprimida completa de la base de datos.
+              </p>
+            </div>
+          </div>
 
-              <div class="flex flex-col gap-1.5">
-                <label class="font-label-md text-label-md text-on-surface-variant" for="backup-note">
-                  Nota o etiqueta del respaldo (opcional)
-                </label>
-                <input
-                  id="backup-note"
-                  v-model="backupNote"
-                  type="text"
-                  :disabled="isGenerating"
-                  placeholder="Ej. Cierre de semestre Enero-Junio 2026"
-                  class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface placeholder:text-outline font-body-md text-body-md focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-              </div>
-
-              <div v-if="isGenerating" class="flex flex-col gap-1.5">
-                <div class="flex justify-between font-label-sm text-label-sm text-primary">
-                  <span>Exportando y comprimiendo PostgreSQL (.sql.gz)...</span>
-                </div>
-                <div class="w-full h-2 rounded-full bg-surface-container overflow-hidden">
-                  <div class="h-full w-full bg-primary animate-pulse" />
-                </div>
-              </div>
+          <div class="backups-manual-row">
+            <div class="flex flex-col gap-1.5">
+              <label class="font-label-md text-label-md text-on-surface-variant" for="backup-note">
+                Nota o etiqueta del respaldo (opcional)
+              </label>
+              <input
+                id="backup-note"
+                v-model="backupNote"
+                type="text"
+                :disabled="isGenerating"
+                placeholder="Ej. Cierre de semestre Enero-Junio 2026"
+                class="w-full h-11 px-3.5 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface placeholder:text-outline font-body-md text-body-md focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              >
             </div>
 
             <button
               type="button"
               :disabled="isGenerating"
               :class="[
-                'w-full h-11 px-5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-lg text-label-lg flex items-center justify-center gap-2 border-b-2 border-secondary-container transition-all duration-200 active:scale-[0.99]',
+                'h-11 px-6 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-lg text-label-lg flex items-center justify-center gap-2 border-b-2 border-secondary-container transition-all duration-200 active:scale-[0.99] whitespace-nowrap',
                 isGenerating ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer',
               ]"
               @click="triggerManualBackup"
@@ -370,73 +297,13 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <!-- Panel Derecho: Configuración de Respaldo Automático -->
-          <div class="ambient-card bg-surface-container-lowest border border-outline-variant/60 rounded-2xl p-6 flex flex-col justify-between gap-5">
-            <div class="flex flex-col gap-4">
-              <div class="flex items-center justify-between gap-3">
-                <div class="flex items-center gap-3">
-                  <div class="w-9 h-9 rounded-lg bg-primary-fixed flex items-center justify-center text-primary shrink-0">
-                    <span class="material-symbols-outlined text-[20px]">settings_backup_restore</span>
-                  </div>
-                  <div>
-                    <h3 class="font-headline-sm text-headline-sm text-on-surface">
-                      Configuración de Respaldo Automático
-                    </h3>
-                    <p class="font-body-sm text-body-sm text-on-surface-variant">
-                      Programación periódica sin intervención manual.
-                    </p>
-                  </div>
-                </div>
-
-                <label class="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input v-model="autoConfig.enabled" type="checkbox" class="sr-only peer">
-                  <div class="w-11 h-6 bg-outline-variant peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-on-primary after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary" />
-                </label>
-              </div>
-
-              <div class="backups-selects-grid pt-1">
-                <div class="flex flex-col gap-1.5">
-                  <label class="font-label-md text-label-md text-on-surface-variant" for="freq-select">
-                    Frecuencia
-                  </label>
-                  <select
-                    id="freq-select"
-                    v-model="autoConfig.frequency"
-                    class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface font-body-md text-body-md focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                    <option value="Diario">Diario</option>
-                    <option value="Semanal">Semanal</option>
-                    <option value="Mensual">Mensual</option>
-                  </select>
-                </div>
-
-                <div class="flex flex-col gap-1.5">
-                  <label class="font-label-md text-label-md text-on-surface-variant" for="time-select">
-                    Hora de ejecución
-                  </label>
-                  <input
-                    id="time-select"
-                    v-model="autoConfig.time"
-                    type="time"
-                    required
-                    class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface font-body-md text-body-md focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                </div>
-              </div>
+          <div v-if="isGenerating" class="flex flex-col gap-1.5">
+            <div class="flex justify-between font-label-sm text-label-sm text-primary">
+              <span>Exportando y comprimiendo PostgreSQL (.sql.gz)...</span>
             </div>
-
-            <button
-              type="button"
-              :disabled="isSavingSchedule"
-              :class="[
-                'w-full h-11 px-5 rounded-lg border border-primary text-primary hover:bg-primary/5 font-label-lg text-label-lg flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.99]',
-                isSavingSchedule ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer',
-              ]"
-              @click="saveAutoConfig"
-            >
-              <span class="material-symbols-outlined text-[20px]">save</span>
-              <span>{{ isSavingSchedule ? 'Guardando...' : 'Guardar Configuración' }}</span>
-            </button>
+            <div class="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+              <div class="h-full w-full bg-primary animate-pulse" />
+            </div>
           </div>
         </section>
 
@@ -644,36 +511,28 @@ onBeforeUnmount(() => {
   box-shadow: 0px 4px 12px rgba(27, 57, 106, 0.08), 0px 12px 28px rgba(27, 57, 106, 0.06);
 }
 
-.backups-kpi-grid,
-.backups-panels-grid,
-.backups-selects-grid {
+.backups-kpi-grid {
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 1fr));
   gap: 1.25rem;
 }
 
-.backups-selects-grid {
+.backups-manual-row {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
   gap: 1rem;
+  align-items: end;
 }
 
-@media (min-width: 640px) {
-  .backups-kpi-grid,
-  .backups-selects-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1024px) {
-  .backups-panels-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.5rem;
-  }
-}
-
-@media (min-width: 1280px) {
+@media (min-width: 768px) {
   .backups-kpi-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1.5rem;
+  }
+
+  .backups-manual-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1.25rem;
   }
 }
 </style>
