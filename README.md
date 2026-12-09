@@ -261,15 +261,31 @@ TecNM_Library/
 │       └── shared/                 # Cliente Axios (http.ts), estilos y componentes
 ├── docker/                         # Configuración Nginx y compose de réplica
 │   └── nginx/
-├── docs/                           # Documentación técnica y bitácora del proyecto
-│   ├── API_Reference.md            # Documentación completa de las 5 APIs (23 endpoints)
-│   ├── API_Dashboard.md            # Especificación detallada de GET /api/dashboard
-│   ├── COPIAS_DE_SEGURIDAD.md      # Arquitectura, endpoints y operación de respaldos
-│   └── Bitácora Odeth.md           # Registro cronológico completo de cambios
+├── docs/                           # Documentación técnica, gobernanza TI y bitácora
+│   ├── 1.1_Modelo_BPM_Valor_Negocio.md     # Modelo BPMN, roles, cuellos de botella y valor de negocio
+│   ├── 1.2_Catalogo_Servicios_SLA.md       # Ficha de servicio, SLAs (Uptime 99%, RPO, RTO) y dependencias
+│   ├── 1.3_Gobernanza_Riesgos_Incidentes.md # Matriz de riesgos, incidentes P1-P4 y soporte
+│   ├── 1.4_Gestion_Cambio_Liberacion.md    # Plan de liberación sin interrupción, rollback e índice /docs
+│   ├── COPIAS_DE_SEGURIDAD.md              # Arquitectura, endpoints y operación de respaldos
+│   ├── API_Reference.md                    # Documentación completa de las APIs RESTful
+│   ├── API_Dashboard.md                    # Especificación detallada de GET /api/dashboard
+│   └── Bitácora Odeth.md                   # Registro cronológico completo de cambios
 ├── compose.yaml                    # Orquestación principal (PostgreSQL + API + Nginx)
 ├── database.sql                    # Esquema 3FN, semillas, vistas y triggers de auditoría
 └── .env.example                    # Plantilla segura de variables de entorno
 ```
+
+---
+
+## 📑 Documentación de Gobernanza, BPM y Operación (`/docs`)
+
+| Criterio | Documento | Alcance |
+| :---: | :--- | :--- |
+| **1.1** | [1.1_Modelo_BPM_Valor_Negocio.md](docs/1.1_Modelo_BPM_Valor_Negocio.md) | Flujos BPMN por rol, cuellos de botella y valor agregado al campus. |
+| **1.2** | [1.2_Catalogo_Servicios_SLA.md](docs/1.2_Catalogo_Servicios_SLA.md) | Ficha de servicio institucional, Uptime 99%, RPO/RTO y dependencias críticas (`TecNM_LoginControl`). |
+| **1.3** | [1.3_Gobernanza_Riesgos_Incidentes.md](docs/1.3_Gobernanza_Riesgos_Incidentes.md) | Matriz de riesgos, categorización de incidentes P1–P4 y procedimiento de soporte. |
+| **1.4** | [1.4_Gestion_Cambio_Liberacion.md](docs/1.4_Gestion_Cambio_Liberacion.md) | Plan de liberación sin interrupción operativa, *smoke tests*, rollback e índice de `/docs`. |
+| **Backups** | [COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md) | Respaldos `.sql.gz`, volumen `backups_data` y restauración atómica PostgreSQL 19. |
 
 ---
 
