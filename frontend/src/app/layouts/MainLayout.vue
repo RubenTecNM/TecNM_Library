@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import ThemeToggleButton from '../../shared/components/ThemeToggleButton.vue'
-import { useMockAuth, type MockRoleKey } from '../../shared/composables/useMockAuth'
+import { useAuth } from '../../shared/composables/useAuth'
 import { useTheme } from '../../shared/composables/useTheme'
 import tecnmIsologo from '../../shared/assets/tecnm-isologo.svg'
 
@@ -14,10 +14,9 @@ interface NavItem {
 }
 
 const route = useRoute()
-const router = useRouter()
 const mobileMenuOpen = ref(false)
 useTheme()
-const { activeRole, activeRoleConfig, roleOptions, setMockRole, canAccessRoute } = useMockAuth()
+const { userName, roleSubtitle, canAccessRoute, logout } = useAuth()
 
 const navItems: NavItem[] = [
   {
@@ -68,12 +67,9 @@ const visibleNavItems = computed(() =>
   navItems.filter((item) => !item.routeName || canAccessRoute(item.routeName)),
 )
 
-function handleRoleChange(event: Event) {
-  const nextRole = (event.target as HTMLSelectElement).value as MockRoleKey
-  setMockRole(nextRole)
-  if (route.name && !canAccessRoute(route.name)) {
-    void router.push(activeRoleConfig.value.defaultRoute)
-  }
+async function handleLogout() {
+  await logout()
+  window.location.assign('/auth/remote-login')
 }
 
 function isActive(item: NavItem): boolean {
@@ -213,42 +209,17 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="pt-space-md border-t border-on-primary/10 flex flex-col gap-space-sm">
-        <!-- Selector temporal de rol para pruebas con MockIdentityProvider -->
-        <div class="flex flex-col gap-1">
-          <label
-            for="mockRoleSelect"
-            class="text-[10px] uppercase tracking-wider font-semibold text-[#8ba2c8]"
-          >
-            Rol de prueba
-          </label>
-          <select
-            id="mockRoleSelect"
-            :value="activeRole"
-            class="w-full h-9 px-2.5 rounded-lg bg-[#1b396a] text-white text-xs font-semibold border border-white/15 focus:outline-none focus:ring-2 focus:ring-[#C5A059] cursor-pointer"
-            @change="handleRoleChange"
-          >
-            <option
-              v-for="opt in roleOptions"
-              :key="opt.key"
-              :value="opt.key"
-              class="bg-[#0F2548] text-white"
-            >
-              {{ opt.label }}
-            </option>
-          </select>
-        </div>
-
         <ThemeToggleButton class="w-full justify-center" />
         <div class="flex items-center gap-space-sm">
           <div class="w-9 h-9 rounded-full bg-primary-container flex items-center justify-center text-on-primary border border-on-primary/20">
-            <span class="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+            <span class="material-symbols-outlined text-[18px]">account_circle</span>
           </div>
           <div class="flex flex-col overflow-hidden">
             <span class="font-label-md text-label-md text-on-primary font-medium truncate">
-              {{ activeRoleConfig.userName }}
+              {{ userName }}
             </span>
             <span class="font-label-sm text-label-sm text-primary-fixed-dim truncate">
-              {{ activeRoleConfig.roleSubtitle }}
+              {{ roleSubtitle }}
             </span>
           </div>
         </div>
@@ -257,6 +228,14 @@ onBeforeUnmount(() => {
             <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
             En línea
           </span>
+          <button
+            type="button"
+            class="flex items-center gap-1 hover:text-on-primary transition-colors cursor-pointer"
+            @click="handleLogout"
+          >
+            <span class="material-symbols-outlined text-[16px]">logout</span>
+            Salir
+          </button>
         </div>
       </div>
     </aside>

@@ -127,3 +127,10 @@ export interface MetricsSummary {
   discardCount: number
   catalogCount: number
 }
+
+export interface ShelfRackDto {
+  rackNumber: number
+  columns: number
+  levels: number
+  positions: number
+}

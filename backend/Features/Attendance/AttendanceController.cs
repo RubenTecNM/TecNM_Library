@@ -81,21 +81,9 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
         return Ok(new { message = "Registro de visita anulado correctamente." });
     }
 
-    private int? ResolveSessionUserId()
+    private Guid? ResolveSessionUserId()
     {
         var claimValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        if (int.TryParse(claimValue, out var claimId) && claimId > 0)
-        {
-            return claimId;
-        }
-
-        if (Request.Headers.TryGetValue("X-Librarian-Id", out var headerVal)
-            && int.TryParse(headerVal.ToString(), out var headerId)
-            && headerId > 0)
-        {
-            return headerId;
-        }
-
-        return null;
+        return Guid.TryParse(claimValue, out var claimId) && claimId != Guid.Empty ? claimId : null;
     }
 }

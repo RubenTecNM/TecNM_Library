@@ -19,7 +19,7 @@ public record CirculationLoanDto(
     string BookTitle,
     string BookFullTitle,
     string BookSubtitle,
-    int BorrowerId,
+    Guid ExternalUserId,
     string StudentName,
     string ControlNumber,
     string BorrowerType,
@@ -45,7 +45,7 @@ public record CirculationLoanDto(
 
 public record BlockedStudentAlertDto(
     int LoanId,
-    int BorrowerId,
+    Guid ExternalUserId,
     string StudentName,
     string ControlNumber,
     string CareerLabel,

@@ -6,11 +6,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace TecNM.Api.Features.Auth;
 
-public sealed record LibrarySession(string Token, int UserId, string InstitutionalId, string Role, string Name);
+public sealed record LibrarySession(string Token, Guid ExternalUserId, string InstitutionalId, string Role, string Name);
 
 public interface ILibrarySessionStore
 {
-    LibrarySession Create(string name, string role, string institutionalId);
+    LibrarySession Create(string name, string role, string institutionalId, Guid externalUserId);
     LibrarySession? Get(string? token);
     void Remove(string? token);
 }
@@ -18,12 +18,11 @@ public interface ILibrarySessionStore
 public sealed class LibrarySessionStore : ILibrarySessionStore
 {
     private readonly ConcurrentDictionary<string, LibrarySession> _sessions = new();
-    private int _nextId = 1000;
 
-    public LibrarySession Create(string name, string role, string institutionalId)
+    public LibrarySession Create(string name, string role, string institutionalId, Guid externalUserId)
     {
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-        var session = new LibrarySession(token, Interlocked.Increment(ref _nextId), institutionalId, role, name);
+        var session = new LibrarySession(token, externalUserId, institutionalId, role, name);
         _sessions[token] = session;
         return session;
     }
@@ -41,7 +40,11 @@ public sealed class LibrarySessionStore : ILibrarySessionStore
 }
 
 [ApiController]
-public sealed class RemoteAuthController(IConfiguration configuration, IHttpClientFactory httpClientFactory, ILibrarySessionStore sessions) : ControllerBase
+public sealed class RemoteAuthController(
+    IConfiguration configuration,
+    IHttpClientFactory httpClientFactory,
+    ILibrarySessionStore sessions,
+    IUserAccessService userAccessService) : ControllerBase
 {
     public const string StateCookieName = "library_module_state";
     public const string SessionCookieName = "library_session";
@@ -79,7 +82,7 @@ public sealed class RemoteAuthController(IConfiguration configuration, IHttpClie
             var exchange = await ExchangeAsync(code, ct);
             if (exchange is null) return Redirect("/?session=error");
 
-            var session = sessions.Create(exchange.Name, exchange.Role, exchange.InstitutionalId);
+            var session = sessions.Create(exchange.Name, exchange.Role, exchange.InstitutionalId, exchange.ExternalUserId);
             Response.Cookies.Append(SessionCookieName, session.Token, new CookieOptions
             {
                 HttpOnly = true,
@@ -91,6 +94,11 @@ public sealed class RemoteAuthController(IConfiguration configuration, IHttpClie
             return Redirect("/");
         }
 
+        // Sin ticket ni código el usuario debe iniciar sesión en LoginControl y lanzar el módulo desde ahí.
+        var portalUrl = configuration["ModuleAccess:AuthorizeUrl"];
+        if (!string.IsNullOrWhiteSpace(portalUrl) && Uri.TryCreate(portalUrl, UriKind.Absolute, out var portalUri))
+            return Redirect($"{portalUri.Scheme}://{portalUri.Authority}");
+
         return Redirect("/?session=error");
     }
 
@@ -100,7 +108,16 @@ public sealed class RemoteAuthController(IConfiguration configuration, IHttpClie
         var token = Request.Cookies[SessionCookieName];
         var session = sessions.Get(token);
         if (session is null) return Unauthorized(new { message = "No hay sesion activa." });
-        return Ok(new { user = new { session.Name, session.Role, session.InstitutionalId } });
+        return Ok(new
+        {
+            user = new
+            {
+                id = session.ExternalUserId,
+                session.Name,
+                session.Role,
+                session.InstitutionalId
+            }
+        });
     }
 
     [HttpPost("/api/auth/logout")]
@@ -150,6 +167,9 @@ public sealed class RemoteAuthController(IConfiguration configuration, IHttpClie
         var root = doc.RootElement;
         if (!root.TryGetProperty("user", out var user)) return null;
 
+        if (!user.TryGetProperty("id", out var idProp) || !Guid.TryParse(idProp.GetString(), out var externalUserId))
+            return null;
+
         var firstNames = user.TryGetProperty("firstNames", out var fn) ? fn.GetString() ?? "" : "";
         var paternal = user.TryGetProperty("paternalLastName", out var pl) ? pl.GetString() ?? "" : "";
         var maternal = user.TryGetProperty("maternalLastName", out var ml) ? ml.GetString() ?? "" : "";
@@ -158,10 +178,11 @@ public sealed class RemoteAuthController(IConfiguration configuration, IHttpClie
 
         var googleEmail = user.TryGetProperty("googleEmail", out var ge) ? ge.GetString() : null;
         var microsoftEmail = user.TryGetProperty("microsoftEmail", out var me) ? me.GetString() : null;
-        var institutionalId = microsoftEmail ?? googleEmail ?? (user.TryGetProperty("id", out var idProp) ? idProp.GetString() ?? "" : "");
-        var role = "Librarian";
-        return new ExchangeResult(name, role, institutionalId);
+        var institutionalId = microsoftEmail ?? googleEmail ?? externalUserId.ToString();
+        var role = await userAccessService.ResolveRoleAsync(new[] { microsoftEmail, googleEmail }, ct);
+
+        return new ExchangeResult(name, role, institutionalId, externalUserId);
     }
 
-    private sealed record ExchangeResult(string Name, string Role, string InstitutionalId);
+    private sealed record ExchangeResult(string Name, string Role, string InstitutionalId, Guid ExternalUserId);
 }

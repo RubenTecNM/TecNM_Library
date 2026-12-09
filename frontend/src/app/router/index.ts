@@ -4,7 +4,7 @@ import { attendanceRoutes } from '../../modules/attendance'
 import { circulationRoutes } from '../../modules/circulation'
 import { dashboardRoutes } from '../../modules/dashboard'
 import { inventoryRoutes } from '../../modules/inventory'
-import { canAccessRoute, getActiveRoleConfig } from '../../shared/composables/useMockAuth'
+import { canAccessRoute, fetchCurrentUser, getDefaultRoute, loginUrl } from '../../shared/composables/useAuth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -52,10 +52,39 @@ const router = createRouter({
   },
 })
 
-router.beforeEach((to) => {
-  if (to.name && to.name !== 'not-found' && !canAccessRoute(to.name)) {
-    return getActiveRoleConfig().defaultRoute
+const AUTH_REDIRECT_FLAG = 'tecnm-auth-redirect'
+
+router.beforeEach(async (to) => {
+  if (to.name === 'not-found') {
+    return true
   }
+
+  const user = await fetchCurrentUser()
+
+  if (!user) {
+    // Si el canje con LoginControl falló, deja renderizar la app para mostrar el error
+    // en lugar de entrar en un ciclo de redirecciones.
+    if (to.query.session === 'error') {
+      return true
+    }
+
+    if (typeof window !== 'undefined' && !window.sessionStorage.getItem(AUTH_REDIRECT_FLAG)) {
+      window.sessionStorage.setItem(AUTH_REDIRECT_FLAG, '1')
+      window.location.assign(loginUrl)
+      return false
+    }
+
+    return true
+  }
+
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.removeItem(AUTH_REDIRECT_FLAG)
+  }
+
+  if (to.name && !canAccessRoute(to.name)) {
+    return getDefaultRoute()
+  }
+
   return true
 })
 

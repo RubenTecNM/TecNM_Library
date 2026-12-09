@@ -5,7 +5,11 @@ using Microsoft.Extensions.Options;
 
 namespace TecNM.Api.Core.Identity;
 
-public sealed class MockBearerAuthenticationHandler(
+/// <summary>
+/// Autentica peticiones usando la cookie de sesión emitida tras el canje con LoginControl
+/// o un token Bearer equivalente.
+/// </summary>
+public sealed class SessionBearerAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
@@ -38,10 +42,12 @@ public sealed class MockBearerAuthenticationHandler(
             return AuthenticateResult.Fail("Token invalido o no reconocido.");
         }
 
+        var externalId = session.ExternalUserId.ToString();
         var claims = new[]
         {
-            new Claim(ClaimTypes.NameIdentifier, session.UserId.ToString()),
-            new Claim("sub", session.UserId.ToString()),
+            new Claim(ClaimTypes.NameIdentifier, externalId),
+            new Claim("sub", externalId),
+            new Claim("external_user_id", externalId),
             new Claim("institutional_id", session.InstitutionalId),
             new Claim(ClaimTypes.Name, session.Name),
             new Claim(ClaimTypes.Role, session.Role),

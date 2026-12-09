@@ -5,6 +5,7 @@ import type {
   BookSearchParams,
   CreateBookPayload,
   NextFolioApiDto,
+  ShelfRackDto,
   UpdateBookPayload,
   UpdateBookStatusPayload,
 } from '../types/inventory'
@@ -72,9 +73,23 @@ export async function getShelves(): Promise<{ id: number; name: string }[]> {
   return Array.isArray(response.data) ? response.data : []
 }
 
-export async function createShelf(name: string): Promise<{ id: number; name: string }> {
-  const response = await http.post<{ id: number; name: string }>('/books/shelves', { name })
+export async function getShelfRacks(): Promise<ShelfRackDto[]> {
+  const response = await http.get<ShelfRackDto[]>('/books/shelves/racks')
+  return Array.isArray(response.data) ? response.data : []
+}
+
+export async function createShelf(rackNumber: number, columns: number, levels: number): Promise<ShelfRackDto> {
+  const response = await http.post<ShelfRackDto>('/books/shelves', { rackNumber, columns, levels })
   return response.data
+}
+
+export async function updateShelf(rackNumber: number, columns: number, levels: number): Promise<ShelfRackDto> {
+  const response = await http.put<ShelfRackDto>(`/books/shelves/${rackNumber}`, { columns, levels })
+  return response.data
+}
+
+export async function deleteShelf(rackNumber: number): Promise<void> {
+  await http.delete(`/books/shelves/${rackNumber}`)
 }
 
 export async function getTopics(): Promise<{ id: number; name: string }[]> {

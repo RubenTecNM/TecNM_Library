@@ -59,19 +59,19 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
-    options.AddSecurityDefinition(MockBearerAuthenticationHandler.SchemeName, new OpenApiSecurityScheme
+    options.AddSecurityDefinition(SessionBearerAuthenticationHandler.SchemeName, new OpenApiSecurityScheme
     {
         Name = "Authorization",
         Type = SecuritySchemeType.Http,
         Scheme = "bearer",
         BearerFormat = "Token",
         In = ParameterLocation.Header,
-        Description = "Tokens Mock de TecNM_LoginControl: admin-token | librarian-token | student-token"
+        Description = "Token de sesión emitido tras el canje con LoginControl."
     });
 
     options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
     {
-        [new OpenApiSecuritySchemeReference(MockBearerAuthenticationHandler.SchemeName, document)] = []
+        [new OpenApiSecuritySchemeReference(SessionBearerAuthenticationHandler.SchemeName, document)] = []
     });
 });
 builder.Services.AddSingleton<TecNM.Api.Features.Auth.ILibrarySessionStore, TecNM.Api.Features.Auth.LibrarySessionStore>();
@@ -80,16 +80,17 @@ builder.Services.AddHttpClient("logincontrol").ConfigurePrimaryHttpMessageHandle
     // Solo para entorno local con certificado autofirmado en LoginControl.
     ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
 });
-builder.Services.AddSingleton<IIdentityProvider, MockIdentityProvider>();
+builder.Services.AddSingleton<IIdentityProvider, SessionIdentityProvider>();
+builder.Services.AddSingleton<TecNM.Api.Features.Auth.ILoginUserDirectory, TecNM.Api.Features.Auth.LoginUserDirectory>();
+builder.Services.AddScoped<TecNM.Api.Features.Auth.IUserAccessService, TecNM.Api.Features.Auth.UserAccessService>();
 builder.Services
-    .AddAuthentication(MockBearerAuthenticationHandler.SchemeName)
-    .AddScheme<AuthenticationSchemeOptions, MockBearerAuthenticationHandler>(
-        MockBearerAuthenticationHandler.SchemeName,
+    .AddAuthentication(SessionBearerAuthenticationHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, SessionBearerAuthenticationHandler>(
+        SessionBearerAuthenticationHandler.SchemeName,
         null);
 builder.Services.AddAuthorization();
 builder.Services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddScoped<IBookService, BookService>();
-builder.Services.AddScoped<IStudentDataProvider, MockStudentDataProvider>();
 builder.Services.AddScoped<ICirculationService, CirculationService>();
 builder.Services.AddScoped<IBooksService, BooksService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();

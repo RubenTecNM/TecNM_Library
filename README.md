@@ -23,7 +23,7 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 | :--- | :--- |
 | **📊 Dashboard General** | Indicadores en tiempo real desde PostgreSQL (`Hoy`, `Semanal`, `Mensual`, `Ciclo`): Total de Acervo, Visitas del periodo, Préstamos Activos, Tasa de Devolución, Afluencia Semanal por Turno, Demanda por Carrera (`Major`), Top 5 Libros más solicitados, Distribución por Género y exportación a CSV. |
 | **📖 Inventario y Acervo** | Catálogo real de ejemplares con búsqueda reactiva en tiempo real (multi-término e insensible a mayúsculas y acentos en español) por título, autor, clasificación Dewey, Cutter, folio, estante y tema; ficha técnica detallada, alta de ejemplares y métricas globales del acervo. |
-| **🔄 Circulación y Préstamos** | Registro de préstamos y devoluciones con fechas de inicio/vencimiento (`DATE`), alertas de estatus (*En Tiempo*, *Vence Hoy*, *Vencido*, *Devuelto*) y padrón institucional validado de prestamistas (`Borrower`). |
+| **🔄 Circulación y Préstamos** | Registro de préstamos y devoluciones con fechas de inicio/vencimiento (`DATE`), alertas de estatus (*En Tiempo*, *Vence Hoy*, *Vencido*, *Devuelto*) y datos del prestatario enriquecidos desde `TecNM_LoginControl` (solo se guarda `external_user_id`). |
 | **🪪 Registro de Asistencias** | Control diario de entradas independiente del módulo de préstamos: fecha bloqueada al día actual con sello de hora local de Monclova desde el servidor, catálogo normalizado de 7 carreras (`Major`) que se deshabilita automáticamente para *Docente*, *Administrativo* y *Otro*, filtros por rango, paginación, anulación con borrado lógico y exportación CSV. |
 | **🛡️ Auditoría y Seguridad** | Base de datos en **3FN** con campos de auditoría obligatorios, borrado lógico (`idStatus BIT(1)`), tabla particionada `AuditLog` con triggers automáticos, credenciales estrictamente mediante `.env` y autenticación delegada a `TecNM_LoginControl`. |
 | **💾 Copias de Seguridad** | Respaldo manual y automático programable (`Diario`, `Semanal`, `Mensual` con hora personalizable) mediante `pg_dump` comprimido (`.sql.gz`), descarga, eliminación y restauración atómica (`psql --single-transaction`) en volumen Docker dedicado `backups_data`. Ver **[docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md)**. |
@@ -77,11 +77,12 @@ erDiagram
     Book ||--o{ Book_Topic : "trata_sobre"
     Topic ||--o{ Book_Topic : "agrupa"
     Book ||--o{ Loan : "se_presta_en"
-    Role ||--o{ Borrower : "asigna"
-    Borrower ||--o{ Loan : "solicita"
+    Role ||--o{ user_access : "asigna"
     Service ||--o{ Visit : "motiva"
     Major ||--o{ Visit : "carrera_opcional"
-    Borrower ||--o{ Visit : "registra_bibliotecario"
+    LOGINCONTROL ||..o{ user_access : "autoriza_correo"
+    LOGINCONTROL ||..o{ Loan : "solicita"
+    LOGINCONTROL ||..o{ Visit : "registra_bibliotecario"
 
     Book {
         int id PK
@@ -95,15 +96,8 @@ erDiagram
         bit idStatus
     }
 
-    Borrower {
+    user_access {
         int id PK
-        varchar name
-        varchar borrower_type
-        varchar studentid UK
-        varchar employeeid UK
-        varchar institutional_id
-        varchar major
-        varchar gender
         varchar email UK
         int role_id FK
         bit idStatus
@@ -112,7 +106,7 @@ erDiagram
     Loan {
         int id PK
         int book_id FK
-        int borrower_id FK
+        uuid external_user_id
         date startDate
         date dueDate
         date returnDate
@@ -138,7 +132,7 @@ erDiagram
         varchar visitor_type
         varchar gender
         int major_id FK
-        int librarian_id FK
+        uuid librarian_external_id
         int service_id FK
         timestamp entryDate
         varchar shift
@@ -151,7 +145,7 @@ erDiagram
 
 ## 🔌 Endpoints RESTful Principales
 
-> Consulta la especificación completa de los **23 endpoints** (parámetros, payloads JSON, códigos HTTP y ejemplos PowerShell) en **[docs/API_Reference.md](docs/API_Reference.md)**.
+> Consulta la especificación completa de los **30 endpoints** (parámetros, payloads JSON, códigos HTTP y ejemplos PowerShell) en **[docs/API_Reference.md](docs/API_Reference.md)**.
 
 | Módulo | Método | Ruta | Descripción |
 | :--- | :---: | :--- | :--- |

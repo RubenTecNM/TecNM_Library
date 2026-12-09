@@ -1,6 +1,6 @@
 # Documentación API RESTful — Dashboard General (`/api/dashboard`)
 
-API de solo lectura del backend **.NET 10 (`TecNM.Api`)** que consolida indicadores ejecutivos directamente desde PostgreSQL (`Book`, `Visit`, `Loan`, `Borrower`, `Major`) para desacoplar el frontend Vue 3 de la base de datos.
+API de solo lectura del backend **.NET 10 (`TecNM.Api`)** que consolida indicadores ejecutivos desde PostgreSQL (`Book`, `Visit`, `Loan`, `Major`) y enriquece la carrera del prestatario desde `TecNM_LoginControl`, para desacoplar el frontend Vue 3 de la base de datos.
 
 - **Base URL (desarrollo / Docker):** `http://localhost:6060/api/dashboard` (o vía Nginx en `http://localhost:6050/api/dashboard`)
 - **Formato:** `application/json` (UTF-8)

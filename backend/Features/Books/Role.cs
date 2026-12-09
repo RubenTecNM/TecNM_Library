@@ -13,6 +13,4 @@ public class Role
     public int? IdUserDelete { get; set; }
     public DateTime? DateDelete { get; set; }
     public bool IdStatus { get; set; } = true;
-
-    public ICollection<Borrower> Borrowers { get; set; } = new List<Borrower>();
 }

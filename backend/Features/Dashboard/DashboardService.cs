@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using TecNM.Api.Data;
+using TecNM.Api.Features.Auth;
 
 namespace TecNM.Api.Features.Dashboard;
 
@@ -23,7 +24,7 @@ public interface IDashboardService
 /// Servicio de solo lectura que consulta Book, Visit, Loan y Major en PostgreSQL
 /// para alimentar los indicadores del Dashboard General.
 /// </summary>
-public sealed class DashboardService(TecNMDbContext db) : IDashboardService
+public sealed class DashboardService(TecNMDbContext db, ILoginUserDirectory userDirectory) : IDashboardService
 {
     private static readonly string[] CareerColors =
     [
@@ -89,7 +90,6 @@ public sealed class DashboardService(TecNMDbContext db) : IDashboardService
         var loansQuery = db.Loans
             .AsNoTracking()
             .Include(l => l.Book)
-            .Include(l => l.Borrower)
             .AsQueryable();
 
         if (loanStart.HasValue)
@@ -106,7 +106,7 @@ public sealed class DashboardService(TecNMDbContext db) : IDashboardService
             .Select(l => new
             {
                 l.ReturnDate,
-                BorrowerMajor = l.Borrower != null ? l.Borrower.Major : null,
+                l.ExternalUserId,
                 BookTitle = l.Book != null ? l.Book.Title : "Título sin especificar",
                 BookAuthor = l.Book != null ? l.Book.Author : null,
                 BookDewey = l.Book != null ? l.Book.Dewey : null
@@ -137,10 +137,21 @@ public sealed class DashboardService(TecNMDbContext db) : IDashboardService
             .GroupBy(v => v.MajorId!.Value)
             .ToDictionary(g => g.Key, g => g.Count());
 
+        var careerByUser = new Dictionary<Guid, string>();
+        foreach (var userId in loans.Select(l => l.ExternalUserId).Where(id => id != Guid.Empty).Distinct())
+        {
+            var user = await userDirectory.GetByIdAsync(userId, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(user?.CareerName))
+            {
+                careerByUser[userId] = user!.CareerName!;
+            }
+        }
+
         var loansByMajorId = new Dictionary<int, int>();
         foreach (var loan in loans)
         {
-            var matchedMajorId = MatchMajorId(loan.BorrowerMajor, majors.Select(m => (m.Id, m.Name)));
+            var careerName = careerByUser.GetValueOrDefault(loan.ExternalUserId);
+            var matchedMajorId = MatchMajorId(careerName, majors.Select(m => (m.Id, m.Name)));
             if (matchedMajorId.HasValue)
             {
                 loansByMajorId[matchedMajorId.Value] = loansByMajorId.GetValueOrDefault(matchedMajorId.Value) + 1;

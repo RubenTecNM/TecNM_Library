@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using TecNM.Api.Data;
+using TecNM.Api.Features.Auth;
 using TecNM.Api.Features.Books;
 
 namespace TecNM.Api.Features.Circulation;
@@ -15,7 +16,7 @@ public interface ICirculationService
     Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> RenewLoanAsync(int loanId);
 }
 
-public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider studentDataProvider) : ICirculationService
+public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory userDirectory) : ICirculationService
 {
     /// <summary>
     /// Plazo oficial de préstamo y renovación: 3 días hábiles (lunes a viernes).
@@ -69,18 +70,6 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         return $"{prefix}{(maxConsecutive + 1):D4}";
     }
 
-    private static readonly Dictionary<string, string> CareerLabels = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["sistemas"] = "Ing. Informática",
-        ["informatica"] = "Ing. Informática",
-        ["industrial"] = "Ing. Industrial",
-        ["mecatronica"] = "Ing. Mecatrónica",
-        ["mecanica"] = "Ing. Mecánica",
-        ["gestion"] = "Ing. en Gestión Empresarial",
-        ["energias"] = "Ing. en Energías Renovables",
-        ["electronica"] = "Ing. Electrónica",
-    };
-
     public async Task<StudentDataDto?> LookupBorrowerAsync(string query)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -88,88 +77,16 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             return null;
         }
 
-        var clean = query.Trim();
-        var normalizedQuery = BookService.NormalizeSearchText(clean);
-        var tokens = normalizedQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-        var borrowers = await db.Borrowers
-            .AsNoTracking()
-            .ToListAsync();
-
-        // 1. Coincidencia exacta en BD por Matrícula, Número de Empleado, InstitutionalId o Correo
-        var matchedBorrower = borrowers.FirstOrDefault(b =>
-            string.Equals(b.StudentId, clean, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(b.EmployeeId, clean, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(b.InstitutionalId, clean, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(b.Email, clean, StringComparison.OrdinalIgnoreCase));
-
-        // 2. Coincidencia parcial en BD por IDs, Correo, Nombre o Apellidos
-        matchedBorrower ??= borrowers.FirstOrDefault(b =>
-        {
-            if ((!string.IsNullOrWhiteSpace(b.StudentId) && b.StudentId.Contains(clean, StringComparison.OrdinalIgnoreCase))
-                || (!string.IsNullOrWhiteSpace(b.EmployeeId) && b.EmployeeId.Contains(clean, StringComparison.OrdinalIgnoreCase))
-                || (!string.IsNullOrWhiteSpace(b.InstitutionalId) && b.InstitutionalId.Contains(clean, StringComparison.OrdinalIgnoreCase))
-                || (!string.IsNullOrWhiteSpace(b.Email) && b.Email.Contains(clean, StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
-
-            var normalizedName = BookService.NormalizeSearchText(b.Name);
-            if (normalizedName.Contains(normalizedQuery, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            return tokens.Length > 1 && tokens.All(token => normalizedName.Contains(token, StringComparison.Ordinal));
-        });
-
-        if (matchedBorrower is not null)
-        {
-            var activeLoansCount = await db.Loans
-                .CountAsync(l => l.BorrowerId == matchedBorrower.Id && l.ReturnDate == null);
-
-            var matricula = matchedBorrower.InstitutionalId
-                ?? matchedBorrower.StudentId
-                ?? matchedBorrower.EmployeeId
-                ?? string.Empty;
-
-            var email = !string.IsNullOrWhiteSpace(matchedBorrower.Email)
-                ? matchedBorrower.Email
-                : matchedBorrower.BorrowerType == "Alumno"
-                    ? $"{matricula}@monclova.tecnm.mx"
-                    : $"{matricula.ToLowerInvariant()}@tecnm.local";
-
-            return MockStudentDataProvider.BuildStudentDataDto(
-                identificador: matricula,
-                nombreCompleto: matchedBorrower.Name,
-                correoInstitucional: email,
-                prestamosActivos: activeLoansCount
-            );
-        }
-
-        // 3. Fallback al proveedor institucional (Alumnos + Personal Institucional)
-        var providerMatch = await studentDataProvider.SearchAsync(clean);
-        if (providerMatch is null)
+        var user = await ResolveUserAsync(query.Trim());
+        if (user is null)
         {
             return null;
         }
 
-        var existingByProviderId = borrowers.FirstOrDefault(b =>
-            string.Equals(b.StudentId, providerMatch.Matricula, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(b.EmployeeId, providerMatch.Matricula, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(b.InstitutionalId, providerMatch.Matricula, StringComparison.OrdinalIgnoreCase)
-            || (!string.IsNullOrWhiteSpace(providerMatch.Correo)
-                && string.Equals(b.Email, providerMatch.Correo, StringComparison.OrdinalIgnoreCase)));
+        var activeLoansCount = await db.Loans
+            .CountAsync(l => l.ExternalUserId == user.Id && l.ReturnDate == null);
 
-        if (existingByProviderId is not null)
-        {
-            var activeLoansCount = await db.Loans
-                .CountAsync(l => l.BorrowerId == existingByProviderId.Id && l.ReturnDate == null);
-
-            return providerMatch with { PrestamosActivos = activeLoansCount };
-        }
-
-        return providerMatch;
+        return BuildStudentData(user, activeLoansCount);
     }
 
     public async Task<IReadOnlyList<CirculationLoanDto>> SearchActiveLoansAsync(
@@ -184,18 +101,19 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         var activeLoans = await db.Loans
             .Include(l => l.Book)
                 .ThenInclude(b => b!.Shelf)
-            .Include(l => l.Borrower)
             .AsNoTracking()
             .Where(l => l.ReturnDate == null)
             .OrderByDescending(l => l.StartDate)
             .ThenByDescending(l => l.Id)
             .ToListAsync();
 
+        var users = await BuildUserMapAsync(activeLoans.Select(l => l.ExternalUserId));
+
         if (!string.IsNullOrWhiteSpace(tipoUsuario))
         {
             var normalizedTipo = BookService.NormalizeSearchText(tipoUsuario);
             activeLoans = activeLoans
-                .Where(l => BookService.NormalizeSearchText(l.Borrower?.BorrowerType) == normalizedTipo)
+                .Where(l => BookService.NormalizeSearchText(ResolveBorrowerType(users, l.ExternalUserId)) == normalizedTipo)
                 .ToList();
         }
 
@@ -205,7 +123,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             activeLoans = activeLoans
                 .Where(l =>
                 {
-                    var major = l.Borrower?.Major ?? string.Empty;
+                    var major = ResolveMajor(users, l.ExternalUserId);
                     var normMajor = BookService.NormalizeSearchText(major);
                     var key = ResolveCareerKey(major);
                     return normMajor.Contains(normalizedCarrera, StringComparison.Ordinal)
@@ -217,21 +135,22 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         var matched = activeLoans
             .Where(l =>
             {
+                var user = GetUser(users, l.ExternalUserId);
                 var loanFolio = l.LoanFolio ?? string.Empty;
                 var bookFolio = BookService.NormalizeFolio(l.Book?.Folio);
-                var name = BookService.NormalizeSearchText(l.Borrower?.Name);
-                var studentId = l.Borrower?.StudentId ?? string.Empty;
-                var employeeId = l.Borrower?.EmployeeId ?? string.Empty;
-                var institutionalId = l.Borrower?.InstitutionalId ?? string.Empty;
+                var name = BookService.NormalizeSearchText(user?.FullName);
+                var enrollment = user?.Enrollment ?? string.Empty;
+                var email = user?.Email ?? string.Empty;
+                var externalId = l.ExternalUserId.ToString();
 
                 return loanFolio.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
                     || bookFolio.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
-                    || studentId.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
-                    || employeeId.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
-                    || institutionalId.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
+                    || enrollment.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
+                    || email.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
+                    || externalId.Contains(cleanSearch, StringComparison.OrdinalIgnoreCase)
                     || name.Contains(normalizedSearch, StringComparison.Ordinal);
             })
-            .Select(l => MapLoanToDto(l, today))
+            .Select(l => MapLoanToDto(l, GetUser(users, l.ExternalUserId), today))
             .ToList();
 
         return matched;
@@ -241,22 +160,22 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         string? tipoUsuario = null,
         string? carrera = null)
     {
-        var now = DateTime.UtcNow;
-        var today = DateOnly.FromDateTime(now);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var loans = await db.Loans
             .Include(l => l.Book)
                 .ThenInclude(b => b!.Shelf)
-            .Include(l => l.Borrower)
             .AsNoTracking()
             .OrderByDescending(l => l.StartDate)
             .ThenByDescending(l => l.Id)
             .ToListAsync();
 
+        var users = await BuildUserMapAsync(loans.Select(l => l.ExternalUserId));
+
         if (!string.IsNullOrWhiteSpace(tipoUsuario))
         {
             var normalizedTipo = BookService.NormalizeSearchText(tipoUsuario);
             loans = loans
-                .Where(l => BookService.NormalizeSearchText(l.Borrower?.BorrowerType) == normalizedTipo)
+                .Where(l => BookService.NormalizeSearchText(ResolveBorrowerType(users, l.ExternalUserId)) == normalizedTipo)
                 .ToList();
         }
 
@@ -266,7 +185,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             loans = loans
                 .Where(l =>
                 {
-                    var major = l.Borrower?.Major ?? string.Empty;
+                    var major = ResolveMajor(users, l.ExternalUserId);
                     var normMajor = BookService.NormalizeSearchText(major);
                     var key = ResolveCareerKey(major);
                     return normMajor.Contains(normalizedCarrera, StringComparison.Ordinal)
@@ -275,13 +194,13 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
                 .ToList();
         }
 
-        var mappedLoans = loans.Select(l => MapLoanToDto(l, today)).ToList();
+        var mappedLoans = loans.Select(l => MapLoanToDto(l, GetUser(users, l.ExternalUserId), today)).ToList();
 
         var blockedStudents = mappedLoans
             .Where(l => l.HasEnrollmentBlock)
             .Select(l => new BlockedStudentAlertDto(
                 LoanId: l.Id,
-                BorrowerId: l.BorrowerId,
+                ExternalUserId: l.ExternalUserId,
                 StudentName: l.StudentName,
                 ControlNumber: l.ControlNumber,
                 CareerLabel: l.CareerLabel,
@@ -298,18 +217,16 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             .OrderByDescending(l => l.DateUpdate ?? l.DateCreate)
             .Select(l =>
             {
+                var user = GetUser(users, l.ExternalUserId);
                 var wasOverdueWhenReturned = l.ReturnDate!.Value > l.DueDate;
-                var control = l.Borrower?.InstitutionalId
-                              ?? l.Borrower?.StudentId
-                              ?? l.Borrower?.EmployeeId
-                              ?? "S/N";
+                var control = user?.Enrollment ?? user?.Email ?? "S/N";
                 var timeStamp = (l.DateUpdate ?? l.DateCreate).ToLocalTime();
                 return new TodayReturnDto(
                     Id: l.Id,
                     Folio: BookService.NormalizeFolio(l.Book?.Folio),
                     BookTitle: l.Book?.Title ?? "Ejemplar bibliográfico",
                     Time: timeStamp.ToString("HH:mm 'hrs'", CultureInfo.InvariantCulture),
-                    StudentInfo: $"{l.Borrower?.Name ?? "Estudiante"} (No. {control})",
+                    StudentInfo: $"{user?.FullName ?? "Usuario"} (No. {control})",
                     Detail: wasOverdueWhenReturned
                         ? "Entregado con retraso • Bloqueo de inscripción liberado"
                         : "En buen estado • Sin bloqueo de inscripción",
@@ -348,77 +265,27 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         var control = req.ControlNumber.Trim();
         var now = DateTime.UtcNow;
         var today = DateOnly.FromDateTime(now);
-        var mockStudent = await studentDataProvider.SearchAsync(control);
 
-        // Verificar si el solicitante existe, si tiene bloqueo o si alcanzó el límite de 3 préstamos activos
-        var borrower = await db.Borrowers
-            .FirstOrDefaultAsync(b => b.StudentId == control || b.EmployeeId == control || b.InstitutionalId == control);
-
-        if (borrower is not null)
+        var user = await ResolveUserAsync(control);
+        if (user is null)
         {
-            var activeLoansCount = await db.Loans
-                .CountAsync(l => l.BorrowerId == borrower.Id && l.ReturnDate == null);
-
-            if (activeLoansCount >= MaxActiveLoansPerBorrower)
-            {
-                return (null, "Límite de 3 préstamos alcanzado", false);
-            }
-
-            var hasOverdueLoan = await db.Loans
-                .AnyAsync(l => l.BorrowerId == borrower.Id && l.ReturnDate == null && l.DueDate < today);
-
-            if (hasOverdueLoan)
-            {
-                return (null, $"BLOQUEO DE INSCRIPCIÓN ACTIVO: El solicitante {borrower.Name} ({control}) tiene un ejemplar vencido pendiente de entrega. Debe devolverlo para liberar su bloqueo.", true);
-            }
+            return (null, "El número de control no corresponde a ningún usuario registrado en LoginControl.", false);
         }
-        else
+
+        var activeLoansCount = await db.Loans
+            .CountAsync(l => l.ExternalUserId == user.Id && l.ReturnDate == null);
+
+        if (activeLoansCount >= MaxActiveLoansPerBorrower)
         {
-            var resolvedName = !string.IsNullOrWhiteSpace(req.StudentName)
-                ? req.StudentName.Trim()
-                : mockStudent?.Nombre;
+            return (null, "Límite de 3 préstamos alcanzado", false);
+        }
 
-            if (string.IsNullOrWhiteSpace(resolvedName))
-            {
-                return (null, "Nombre del solicitante no encontrado para la matrícula proporcionada.", false);
-            }
+        var hasOverdueLoan = await db.Loans
+            .AnyAsync(l => l.ExternalUserId == user.Id && l.ReturnDate == null && l.DueDate < today);
 
-            var rawType = !string.IsNullOrWhiteSpace(req.BorrowerType)
-                ? req.BorrowerType.Trim()
-                : mockStudent?.Tipo;
-
-            var (dbBorrowerType, isStaff) = ResolveDbBorrowerType(rawType, control);
-
-            var careerLabel = !string.IsNullOrWhiteSpace(req.CareerKey)
-                ? (CareerLabels.TryGetValue(req.CareerKey.Trim(), out var label) ? label : req.CareerKey.Trim())
-                : (mockStudent?.Carrera ?? (isStaff ? "Personal Institucional" : "Ing. Informática"));
-
-            var resolvedEmail = !string.IsNullOrWhiteSpace(mockStudent?.Correo)
-                ? mockStudent.Correo
-                : $"{control.ToLowerInvariant().Replace("-", "")}@monclova.tecnm.mx";
-
-            var resolvedShift = !string.IsNullOrWhiteSpace(mockStudent?.Turno)
-                ? mockStudent.Turno
-                : MockStudentDataProvider.CalculateShift(DateTime.Now);
-
-            borrower = new Borrower
-            {
-                Name = resolvedName,
-                BorrowerType = dbBorrowerType,
-                StudentId = isStaff ? null : control,
-                EmployeeId = isStaff ? control : null,
-                Major = careerLabel,
-                Semester = isStaff ? null : (mockStudent?.Semestre ?? "Semestre Vigente"),
-                Time = resolvedShift,
-                Gender = "Masculino",
-                Email = resolvedEmail,
-                RoleId = 3,
-                DateCreate = now,
-                IdStatus = true
-            };
-
-            db.Borrowers.Add(borrower);
-            await db.SaveChangesAsync();
+        if (hasOverdueLoan)
+        {
+            return (null, $"BLOQUEO DE INSCRIPCIÓN ACTIVO: El solicitante {user.FullName} ({control}) tiene un ejemplar vencido pendiente de entrega. Debe devolverlo para liberar su bloqueo.", true);
         }
 
         // Buscar el libro en el catálogo oficial de Inventario por folio
@@ -460,7 +327,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         {
             LoanFolio = loanFolio,
             BookId = book.Id,
-            BorrowerId = borrower.Id,
+            ExternalUserId = user.Id,
             StartDate = today,
             DueDate = AddBusinessDays(today, StandardLoanBusinessDays),
             ReturnDate = null,
@@ -475,11 +342,10 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         var createdLoan = await db.Loans
             .Include(l => l.Book)
                 .ThenInclude(b => b!.Shelf)
-            .Include(l => l.Borrower)
             .AsNoTracking()
             .FirstAsync(l => l.Id == loan.Id);
 
-        return (MapLoanToDto(createdLoan, today), null, false);
+        return (MapLoanToDto(createdLoan, user, today), null, false);
     }
 
     public async Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> ReturnLoanAsync(int loanId, bool isDamaged = false)
@@ -487,7 +353,6 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         var loan = await db.Loans
             .Include(l => l.Book)
                 .ThenInclude(b => b!.Shelf)
-            .Include(l => l.Borrower)
             .FirstOrDefaultAsync(l => l.Id == loanId);
 
         if (loan is null)
@@ -512,7 +377,8 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         }
 
         await db.SaveChangesAsync();
-        return (MapLoanToDto(loan, today), null, false);
+        var user = await userDirectory.GetByIdAsync(loan.ExternalUserId);
+        return (MapLoanToDto(loan, user, today), null, false);
     }
 
     public async Task<(CirculationLoanDto? Loan, string? Error, bool IsNotFound)> RenewLoanAsync(int loanId)
@@ -520,7 +386,6 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         var loan = await db.Loans
             .Include(l => l.Book)
                 .ThenInclude(b => b!.Shelf)
-            .Include(l => l.Borrower)
             .FirstOrDefaultAsync(l => l.Id == loanId);
 
         if (loan is null)
@@ -541,10 +406,97 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
         loan.DateUpdate = now;
 
         await db.SaveChangesAsync();
-        return (MapLoanToDto(loan, today), null, false);
+        var user = await userDirectory.GetByIdAsync(loan.ExternalUserId);
+        return (MapLoanToDto(loan, user, today), null, false);
     }
 
-    private static CirculationLoanDto MapLoanToDto(Loan loan, DateOnly today)
+    private async Task<LoginControlUser?> ResolveUserAsync(string query)
+    {
+        var clean = query.Trim();
+        if (clean.Length == 0)
+        {
+            return null;
+        }
+
+        if (clean.Contains('@'))
+        {
+            return await userDirectory.GetByEmailAsync(clean);
+        }
+
+        var byEnrollment = await userDirectory.GetByEnrollmentAsync(clean);
+        if (byEnrollment is not null)
+        {
+            return byEnrollment;
+        }
+
+        // La API de LoginControl solo permite nombre completo exacto (concatenado, sin espacios y en minúsculas).
+        var normalizedName = string.Concat(clean.Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
+        var search = await userDirectory.SearchAsync(fullName: normalizedName);
+        return search.Count > 0 ? search[0] : null;
+    }
+
+    private async Task<Dictionary<Guid, LoginControlUser>> BuildUserMapAsync(IEnumerable<Guid> ids)
+    {
+        var map = new Dictionary<Guid, LoginControlUser>();
+        var distinct = ids.Where(id => id != Guid.Empty).Distinct().ToList();
+        foreach (var id in distinct)
+        {
+            var user = await userDirectory.GetByIdAsync(id);
+            if (user is not null)
+            {
+                map[id] = user;
+            }
+        }
+
+        return map;
+    }
+
+    private static LoginControlUser? GetUser(IReadOnlyDictionary<Guid, LoginControlUser> map, Guid id) =>
+        map.TryGetValue(id, out var user) ? user : null;
+
+    private static string ResolveBorrowerType(IReadOnlyDictionary<Guid, LoginControlUser> map, Guid id)
+    {
+        var user = GetUser(map, id);
+        return user is null ? "Otro" : user.IsStudent ? "Alumno" : "Personal";
+    }
+
+    private static string ResolveMajor(IReadOnlyDictionary<Guid, LoginControlUser> map, Guid id) =>
+        GetUser(map, id)?.CareerName ?? string.Empty;
+
+    private static StudentDataDto BuildStudentData(LoginControlUser user, int activeLoansCount) => new(
+        Matricula: user.Enrollment ?? user.Email ?? user.Id.ToString(),
+        Nombre: user.FullName,
+        Carrera: user.CareerName ?? "N/A",
+        Semestre: FormatSemester(user.Semester),
+        Tipo: user.IsStudent ? "Alumno" : "Personal",
+        Correo: user.Email ?? string.Empty,
+        Turno: CalculateShift(DateTime.Now),
+        PrestamosActivos: activeLoansCount,
+        AreaDepartamento: "N/A"
+    );
+
+    private static string? FormatSemester(int? semester) => semester switch
+    {
+        null => null,
+        1 => "1er semestre",
+        2 => "2do semestre",
+        3 => "3er semestre",
+        4 => "4to semestre",
+        5 => "5to semestre",
+        6 => "6to semestre",
+        7 => "7mo semestre",
+        8 => "8vo semestre",
+        9 => "9no semestre",
+        10 => "10mo semestre",
+        11 => "11vo semestre",
+        12 => "12vo semestre",
+        _ => $"{semester} semestre"
+    };
+
+    private static string CalculateShift(DateTime localNow) =>
+        localNow.Hour is >= 7 and <= 14 ? "Matutino" : "Vespertino";
+
+    private static CirculationLoanDto MapLoanToDto(Loan loan, LoginControlUser? user, DateOnly today)
     {
         var folio = BookService.NormalizeFolio(loan.Book?.Folio);
         var bookTitle = loan.Book?.Title ?? "Ejemplar bibliográfico";
@@ -552,16 +504,10 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             ? $"{loan.Book!.Author} • {loan.Book.Note ?? "Acervo TecNM"}"
             : loan.Book?.Note ?? "Acervo TecNM Monclova";
 
-        var borrowerName = loan.Borrower?.Name ?? "Estudiante TecNM";
-        var controlNumber = loan.Borrower?.InstitutionalId
-                            ?? loan.Borrower?.StudentId
-                            ?? loan.Borrower?.EmployeeId
-                            ?? "21280000";
-        var borrowerType = loan.Borrower?.BorrowerType ?? "Alumno";
-        var rawMajor = loan.Borrower?.Major ?? "Ing. Informática";
-        var major = rawMajor.Contains("Sistemas", StringComparison.OrdinalIgnoreCase)
-            ? "Ing. Informática"
-            : rawMajor;
+        var borrowerName = user?.FullName ?? "Usuario no disponible";
+        var controlNumber = user?.Enrollment ?? user?.Email ?? loan.ExternalUserId.ToString();
+        var borrowerType = user is null ? "Otro" : user.IsStudent ? "Alumno" : "Personal";
+        var major = user?.CareerName ?? "N/A";
         var careerKey = ResolveCareerKey(major);
 
         var isReturned = loan.ReturnDate.HasValue;
@@ -619,7 +565,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             BookTitle: bookTitle,
             BookFullTitle: bookTitle,
             BookSubtitle: bookSubtitle,
-            BorrowerId: loan.BorrowerId,
+            ExternalUserId: loan.ExternalUserId,
             StudentName: borrowerName,
             ControlNumber: controlNumber,
             BorrowerType: borrowerType,
@@ -642,42 +588,6 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
             Dewey: loan.Book?.Dewey,
             Cutter: loan.Book?.Cutter
         );
-    }
-
-    private static (string DbBorrowerType, bool IsStaff) ResolveDbBorrowerType(string? rawType, string control)
-    {
-        var normalized = BookService.NormalizeSearchText(rawType);
-        if (string.IsNullOrEmpty(normalized))
-        {
-            if (control.StartsWith("DOC", StringComparison.OrdinalIgnoreCase)
-                || control.StartsWith("EMP", StringComparison.OrdinalIgnoreCase))
-            {
-                return ("Docente", true);
-            }
-
-            if (control.StartsWith("ADM", StringComparison.OrdinalIgnoreCase)
-                || control.StartsWith("DIR", StringComparison.OrdinalIgnoreCase))
-            {
-                return ("Administrativo", true);
-            }
-
-            if (control.StartsWith("INT", StringComparison.OrdinalIgnoreCase)
-                || control.StartsWith("PER", StringComparison.OrdinalIgnoreCase))
-            {
-                return ("Otro", true);
-            }
-
-            return ("Alumno", false);
-        }
-
-        return normalized switch
-        {
-            "alumno" or "estudiante" => ("Alumno", false),
-            "docente" or "profesor" or "maestro" => ("Docente", true),
-            "administrativo" or "directivo" => ("Administrativo", true),
-            "intendencia" or "personal" or "otro" => ("Otro", true),
-            _ => ("Otro", true)
-        };
     }
 
     private static string ResolveCareerKey(string major)
