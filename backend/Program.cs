@@ -74,6 +74,12 @@ builder.Services.AddSwaggerGen(options =>
         [new OpenApiSecuritySchemeReference(MockBearerAuthenticationHandler.SchemeName, document)] = []
     });
 });
+builder.Services.AddSingleton<TecNM.Api.Features.Auth.ILibrarySessionStore, TecNM.Api.Features.Auth.LibrarySessionStore>();
+builder.Services.AddHttpClient("logincontrol").ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    // Solo para entorno local con certificado autofirmado en LoginControl.
+    ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+});
 builder.Services.AddSingleton<IIdentityProvider, MockIdentityProvider>();
 builder.Services
     .AddAuthentication(MockBearerAuthenticationHandler.SchemeName)
