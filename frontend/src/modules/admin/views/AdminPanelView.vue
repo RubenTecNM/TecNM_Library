@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import InstitutionalHeader from '../../../shared/components/InstitutionalHeader.vue'
+import { http } from '../../../shared/api/http'
 
 type AdminUserRole = 'Lector' | 'Bibliotecario' | 'Admin'
 type AccountStatus = 'Activo' | 'Suspendido'
@@ -16,55 +17,51 @@ interface DirectoryUser {
   isNew?: boolean
 }
 
-const initialUsers: DirectoryUser[] = [
-  {
-    id: 1,
-    name: 'Ing. Fernando Morales Silva',
-    email: 'f.morales@monclova.tecnm.mx',
-    code: 'DOC-49021',
-    role: 'Admin',
-    lastAccess: 'Hoy, 10:14 AM',
-    status: 'Activo',
-  },
-  {
-    id: 2,
-    name: 'Lic. Patricia Aguilar Soto',
-    email: 'p.aguilar@monclova.tecnm.mx',
-    code: 'ADM-11024',
-    role: 'Bibliotecario',
-    lastAccess: 'Hoy, 08:30 AM',
-    status: 'Activo',
-  },
-  {
-    id: 3,
-    name: 'Carlos Eduardo Vázquez',
-    email: 'c.vazquez21@monclova.tecnm.mx',
-    code: '21050319',
-    role: 'Lector',
-    lastAccess: 'Ayer, 04:22 PM',
-    status: 'Activo',
-  },
-  {
-    id: 4,
-    name: 'M.C. Rodrigo Castro Loera',
-    email: 'r.castro@monclova.tecnm.mx',
-    code: 'ADM-08422',
-    role: 'Bibliotecario',
-    lastAccess: '18 Oct 2024, 11:45 AM',
-    status: 'Activo',
-  },
-  {
-    id: 5,
-    name: 'Dra. Lorena Quintanilla',
-    email: 'd.lorena@monclova.tecnm.mx',
-    code: 'DOC-32091',
-    role: 'Lector',
-    lastAccess: '17 Oct 2024, 03:10 PM',
-    status: 'Activo',
-  },
-]
+interface UserAccessRecord {
+  id: number
+  email: string
+  roleId: number
+  roleName: string
+  dateCreate: string
+}
 
-const users = ref<DirectoryUser[]>(initialUsers.map((u) => ({ ...u })))
+function formatAccessDate(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? 'Sin registro'
+    : date.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function toDirectoryUser(record: UserAccessRecord): DirectoryUser {
+  const role = (['Admin', 'Bibliotecario', 'Lector'].includes(record.roleName)
+    ? record.roleName
+    : 'Lector') as AdminUserRole
+
+  return {
+    id: record.id,
+    name: record.email.split('@')[0],
+    email: record.email,
+    code: `#${record.id}`,
+    role,
+    lastAccess: formatAccessDate(record.dateCreate),
+    status: 'Activo',
+  }
+}
+
+const users = ref<DirectoryUser[]>([])
+const loadingAccess = ref(false)
+
+async function loadAccess() {
+  loadingAccess.value = true
+  try {
+    const { data } = await http.get<UserAccessRecord[]>('/admin/user-access')
+    users.value = data.map(toDirectoryUser)
+  } catch {
+    triggerToast('No se pudo cargar', 'No fue posible consultar los accesos del servidor.', 'error')
+  } finally {
+    loadingAccess.value = false
+  }
+}
 
 const form = reactive({
   name: '',
@@ -184,45 +181,41 @@ function resetUserForm() {
   form.role = 'Bibliotecario'
 }
 
-function handleCreateUser() {
-  const name = form.name.trim()
-  const code = form.code.trim().toUpperCase()
-  const email = form.email.trim()
-  if (!name || !code || !email) return
+async function handleCreateUser() {
+  const email = form.email.trim().toLowerCase()
+  if (!email) return
 
-  const newUser: DirectoryUser = {
-    id: Date.now(),
-    name,
-    code,
-    email,
-    role: form.role,
-    lastAccess: 'Recién Creado',
-    status: form.status,
-    isNew: true,
+  try {
+    await http.post('/admin/user-access', { email, role: form.role })
+    triggerToast('Acceso Autorizado', `${email} ahora tiene rol ${form.role}.`, 'how_to_reg')
+    resetUserForm()
+    await loadAccess()
+  } catch {
+    triggerToast('No se pudo guardar', 'Verifica que el correo sea institucional e inténtalo de nuevo.', 'error')
   }
-  users.value.unshift(newUser)
-  setTimeout(() => {
-    newUser.isNew = false
-  }, 1200)
-
-  triggerToast('Usuario Registrado', `${name} ha sido dado de alta como ${form.role}.`, 'how_to_reg')
-  resetUserForm()
 }
 
-function cycleUserRole(user: DirectoryUser) {
+async function cycleUserRole(user: DirectoryUser) {
   const order: AdminUserRole[] = ['Lector', 'Bibliotecario', 'Admin']
-  const nextIndex = (order.indexOf(user.role) + 1) % order.length
-  user.role = order[nextIndex]
-  triggerToast('Rol Actualizado', `${user.name} ahora tiene rol ${user.role}.`, 'manage_accounts')
+  const nextRole = order[(order.indexOf(user.role) + 1) % order.length]
+
+  try {
+    await http.post('/admin/user-access', { email: user.email, role: nextRole })
+    triggerToast('Rol Actualizado', `${user.email} ahora tiene rol ${nextRole}.`, 'manage_accounts')
+    await loadAccess()
+  } catch {
+    triggerToast('No se pudo actualizar', 'Inténtalo de nuevo en unos momentos.', 'error')
+  }
 }
 
-function toggleUserStatus(user: DirectoryUser) {
-  user.status = user.status === 'Activo' ? 'Suspendido' : 'Activo'
-  triggerToast(
-    user.status === 'Activo' ? 'Usuario Reactivado' : 'Usuario Suspendido',
-    `El estado de ${user.name} cambió a ${user.status}.`,
-    user.status === 'Activo' ? 'check_circle' : 'block',
-  )
+async function toggleUserStatus(user: DirectoryUser) {
+  try {
+    await http.delete(`/admin/user-access/${user.id}`)
+    triggerToast('Acceso revocado', `Se retiró el acceso de ${user.email}.`, 'block')
+    await loadAccess()
+  } catch {
+    triggerToast('No se pudo revocar', 'Inténtalo de nuevo en unos momentos.', 'error')
+  }
 }
 
 function generateReport(format: 'PDF' | 'Excel', docLabel: string) {
@@ -241,6 +234,8 @@ function generateReport(format: 'PDF' | 'Excel', docLabel: string) {
   }
   triggerToast('Descarga en Proceso', `${format} de ${docLabel} preparado por el servidor.`, 'download_done')
 }
+
+onMounted(loadAccess)
 
 onBeforeUnmount(() => {
   if (toastTimer !== null) clearTimeout(toastTimer)

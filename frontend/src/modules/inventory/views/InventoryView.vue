@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useMockAuth } from '../../../shared/composables/useMockAuth'
+import { useAuth } from '../../../shared/composables/useAuth'
 import {
   createBook,
   createShelf,
   createTopic,
+  deleteShelf,
   getInventoryMetrics,
   getNextAvailableFolio,
+  getShelfRacks,
   getShelves,
   getTopics,
   searchBooks,
   updateBook,
   updateBookStatus,
+  updateShelf,
 } from '../api/inventoryApi'
 import type {
   BookApiDto,
@@ -24,8 +27,7 @@ import type {
   StatusMeta,
 } from '../types/inventory'
 
-const { activeRole } = useMockAuth()
-const isReader = computed(() => activeRole.value === 'student')
+const { isReader } = useAuth()
 
 const STATUS_META: Record<BookStatusKey, StatusMeta> = {
   disponible: {
@@ -502,13 +504,15 @@ const showBajaModal = ref(false)
 const showNewBookModal = ref(false)
 const showEstanteModal = ref(false)
 const showTemasModal = ref(false)
+const shelfRacks = ref<{ rackNumber: number; columns: number; levels: number; positions: number }[]>([])
+const editingRackNumber = ref<number | null>(null)
 const feedbackMessage = ref('')
 
 const estanteCodigo = ref('')
 const estanteError = ref('')
-const regEstanteSelect = ref('')
-const regColumnaSelect = ref('')
-const regNivelSelect = ref('')
+const regEstanteSelect = ref<number>(1)
+const regColumnaSelect = ref<number>(1)
+const regNivelSelect = ref<number>(1)
 const temaNombre = ref('')
 const temaError = ref('')
 const statusError = ref('')
@@ -1495,60 +1499,151 @@ async function saveNewBook(keepOpen = false) {
   }
 }
 
-function openEstanteModal() {
+const maxRackNumber = computed(() => shelfRacks.value.reduce((m, r) => Math.max(m, r.rackNumber), 0))
+
+async function fetchShelfRacks() {
+  try {
+    shelfRacks.value = await getShelfRacks()
+  } catch {
+    shelfRacks.value = []
+  }
+}
+
+function getShelfRack(rackNumber: number) {
+  return shelfRacks.value.find((r) => r.rackNumber === rackNumber)
+}
+
+function shelfHasBooks(rackNumber: number): boolean {
+  const prefix = `${rackNumber}.`
+  return books.value.some((book) => cleanShelfCode(book.shelf || '').startsWith(prefix))
+}
+
+function shelfHasBooksInRemovedPositions(rackNumber: number, columns: number, levels: number): boolean {
+  return books.value.some((book) => {
+    const coords = parseShelfCoordinates(book.shelf || '')
+    if (!coords) return false
+    const [r, c, l] = coords
+    return r === rackNumber && (c > columns || l > levels)
+  })
+}
+
+function openEstanteModal(rack?: { rackNumber: number; columns: number; levels: number }) {
   estanteError.value = ''
-  estanteCodigo.value = ''
-  regEstanteSelect.value = ''
-  regColumnaSelect.value = ''
-  regNivelSelect.value = ''
+  if (rack) {
+    editingRackNumber.value = rack.rackNumber
+    regEstanteSelect.value = rack.rackNumber
+    regColumnaSelect.value = rack.columns
+    regNivelSelect.value = rack.levels
+  } else {
+    editingRackNumber.value = null
+    regEstanteSelect.value = (maxRackNumber.value || 0) + 1
+    regColumnaSelect.value = 3
+    regNivelSelect.value = 5
+  }
   showEstanteModal.value = true
 }
 
 function closeEstanteModal() {
   estanteError.value = ''
+  editingRackNumber.value = null
   showEstanteModal.value = false
+}
+
+function startEditShelfMode() {
+  estanteError.value = ''
+  const rack = getShelfRack(maxRackNumber.value) ?? shelfRacks.value[0]
+  if (!rack) {
+    estanteError.value = 'No hay estantes registrados para editar.'
+    return
+  }
+  editingRackNumber.value = rack.rackNumber
+  regEstanteSelect.value = rack.rackNumber
+  regColumnaSelect.value = rack.columns
+  regNivelSelect.value = rack.levels
+}
+
+function startCreateShelfMode() {
+  estanteError.value = ''
+  editingRackNumber.value = null
+  regEstanteSelect.value = (maxRackNumber.value || 0) + 1
+  regColumnaSelect.value = 3
+  regNivelSelect.value = 5
+}
+
+function onEditRackSelected() {
+  estanteError.value = ''
+  const rack = getShelfRack(Number(regEstanteSelect.value))
+  if (!rack) return
+  editingRackNumber.value = rack.rackNumber
+  regColumnaSelect.value = rack.columns
+  regNivelSelect.value = rack.levels
 }
 
 async function saveNewEstante() {
   if (isSubmitting.value) return
   estanteError.value = ''
 
-  if (!regEstanteSelect.value || !regColumnaSelect.value || !regNivelSelect.value) {
-    estanteError.value = 'Selecciona Estante, Columna y Estantería / Nivel antes de guardar.'
+  const rack = Number(regEstanteSelect.value)
+  const cols = Number(regColumnaSelect.value)
+  const levels = Number(regNivelSelect.value)
+  if (!Number.isInteger(rack) || rack < 1 || !Number.isInteger(cols) || cols < 1 || !Number.isInteger(levels) || levels < 1) {
+    estanteError.value = 'Ingresa números enteros mayores a 0 para estante, columnas y niveles.'
     return
   }
 
-  const normalizedCode = `${regEstanteSelect.value}.${regColumnaSelect.value}.${regNivelSelect.value}`
-  if (availableShelves.value.some((s) => cleanShelfCode(s) === normalizedCode)) {
-    estanteError.value = `El estante "${normalizedCode}" ya existe en el catálogo.`
+  if (editingRackNumber.value !== null && shelfHasBooksInRemovedPositions(editingRackNumber.value, cols, levels)) {
+    estanteError.value = `No se puede reducir el estante ${editingRackNumber.value} porque hay libros en las posiciones que se quitarían. Reubica los libros antes de guardar.`
     return
   }
 
   isSubmitting.value = true
   try {
-    try {
-      await createShelf(normalizedCode)
-    } catch (error) {
-      if (axios.isAxiosError(error) && error.response?.status === 409) {
-        const msg = (error.response.data as { message?: string })?.message
-        estanteError.value = msg || `El estante "${normalizedCode}" ya existe en el catálogo.`
-        return
-      }
-      if (axios.isAxiosError(error) && error.response?.status === 400) {
-        const msg = (error.response.data as { message?: string })?.message
-        if (msg) {
-          estanteError.value = msg
-          return
-        }
-      }
+    if (editingRackNumber.value !== null) {
+      await updateShelf(editingRackNumber.value, cols, levels)
+      feedbackMessage.value = `Estante ${editingRackNumber.value} actualizado (${cols} columnas x ${levels} niveles).`
+    } else {
+      await createShelf(rack, cols, levels)
+      feedbackMessage.value = `Estante ${rack} registrado (${cols} columnas x ${levels} niveles).`
     }
-
-    if (!availableShelves.value.includes(normalizedCode)) {
-      availableShelves.value = [...availableShelves.value, normalizedCode].sort(compareShelves)
-    }
-    await fetchShelves()
+    await Promise.all([fetchShelves(), fetchShelfRacks()])
     showEstanteModal.value = false
-    feedbackMessage.value = `Estante "${normalizedCode}" registrado y ordenado en el selector de estantes.`
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const msg = (error.response?.data as { message?: string })?.message
+      estanteError.value = msg || 'No se pudo guardar el estante.'
+      return
+    }
+    estanteError.value = 'No se pudo guardar el estante.'
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
+async function confirmDeleteShelf(rackNumber: number) {
+  if (isSubmitting.value) return
+  if (rackNumber !== maxRackNumber.value) {
+    estanteError.value = 'Solo se puede eliminar el último estante registrado.'
+    return
+  }
+  if (shelfHasBooks(rackNumber)) {
+    estanteError.value = `No se puede eliminar el estante ${rackNumber} porque tiene libros asignados. Reubica o retira los libros antes de eliminarlo.`
+    return
+  }
+  const ok = window.confirm(`¿Eliminar el estante ${rackNumber}? Esta acción no se puede deshacer.`)
+  if (!ok) return
+  isSubmitting.value = true
+  try {
+    await deleteShelf(rackNumber)
+    feedbackMessage.value = `Estante ${rackNumber} eliminado correctamente.`
+    await Promise.all([fetchShelves(), fetchShelfRacks()])
+    closeEstanteModal()
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const msg = (error.response?.data as { message?: string })?.message
+      estanteError.value = msg || 'No se pudo eliminar el estante.'
+      return
+    }
+    estanteError.value = 'No se pudo eliminar el estante.'
   } finally {
     isSubmitting.value = false
   }
@@ -1644,7 +1739,7 @@ watch([selectedStatus, sortBy, searchField], () => {
 })
 
 onMounted(() => {
-  void Promise.all([executeBackendSearch(), fetchMetrics(), fetchTopics(), fetchShelves()])
+  void Promise.all([executeBackendSearch(), fetchMetrics(), fetchTopics(), fetchShelves(), fetchShelfRacks()])
   window.addEventListener('keydown', handleEscapeKey)
 })
 
@@ -1860,7 +1955,7 @@ onBeforeUnmount(() => {
         <!-- Main Content & Catalog -->
         <section class="w-full px-4 sm:px-8 py-5">
           <div class="max-w-[1720px] mx-auto flex flex-col gap-5">
-            <!-- Action Bar: 3 Primary Buttons (oculto para rol Lector) -->
+            <!-- Action Bar (oculto para rol Lector) -->
             <div v-if="!isReader" class="inventory-actions-grid w-full">
               <button
                 type="button"
@@ -1873,7 +1968,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="h-11 px-5 bg-[#1B396A] hover:bg-[#244B88] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]"
-                @click="openEstanteModal"
+                @click="openEstanteModal()"
               >
                 <span class="material-symbols-outlined text-[19px] text-[#C5A059]">shelves</span>
                 <span>+ Registrar Estante</span>
@@ -2821,61 +2916,43 @@ onBeforeUnmount(() => {
                     <label class="block font-bold text-[#1E293B] mb-1" for="nuevoEstanteSelect">
                       Estante: <span class="text-rose-600">*</span>
                     </label>
-                    <div class="relative">
-                      <select
-                        id="nuevoEstanteSelect"
-                        v-model="newBookForm.estantePart"
-                        class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
-                        required
-                        @change="newBookError = ''"
-                      >
-                        <option value="" disabled>Seleccionar estante...</option>
-                        <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
-                      </select>
-                      <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
-                        <span class="material-symbols-outlined text-base">expand_more</span>
-                      </div>
-                    </div>
+                    <input
+                      id="nuevoEstanteSelect"
+                      v-model.number="newBookForm.estantePart"
+                      type="number"
+                      min="1"
+                      class="inventory-input w-full !h-11 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs"
+                      required
+                      @input="newBookError = ''"
+                    />
                   </div>
                   <div>
                     <label class="block font-bold text-[#1E293B] mb-1" for="nuevoColumnaSelect">
                       Columna: <span class="text-rose-600">*</span>
                     </label>
-                    <div class="relative">
-                      <select
-                        id="nuevoColumnaSelect"
-                        v-model="newBookForm.columnaPart"
-                        class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
-                        required
-                        @change="newBookError = ''"
-                      >
-                        <option value="" disabled>Seleccionar columna...</option>
-                        <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
-                      </select>
-                      <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
-                        <span class="material-symbols-outlined text-base">expand_more</span>
-                      </div>
-                    </div>
+                    <input
+                      id="nuevoColumnaSelect"
+                      v-model.number="newBookForm.columnaPart"
+                      type="number"
+                      min="1"
+                      class="inventory-input w-full !h-11 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs"
+                      required
+                      @input="newBookError = ''"
+                    />
                   </div>
                   <div>
                     <label class="block font-bold text-[#1E293B] mb-1" for="nuevoNivelSelect">
                       Estantería / Nivel: <span class="text-rose-600">*</span>
                     </label>
-                    <div class="relative">
-                      <select
-                        id="nuevoNivelSelect"
-                        v-model="newBookForm.nivelPart"
-                        class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
-                        required
-                        @change="newBookError = ''"
-                      >
-                        <option value="" disabled>Seleccionar nivel...</option>
-                        <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
-                      </select>
-                      <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
-                        <span class="material-symbols-outlined text-base">expand_more</span>
-                      </div>
-                    </div>
+                    <input
+                      id="nuevoNivelSelect"
+                      v-model.number="newBookForm.nivelPart"
+                      type="number"
+                      min="1"
+                      class="inventory-input w-full !h-11 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs"
+                      required
+                      @input="newBookError = ''"
+                    />
                   </div>
                 </div>
 
@@ -2971,7 +3048,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Modal 4: Registrar Nuevo Estante -->
+        <!-- Modal 4: Registrar / Editar Estante -->
         <div
           v-if="showEstanteModal"
           class="fixed inset-0 z-50 bg-[#001838]/60 backdrop-blur-sm flex items-center justify-center p-4"
@@ -2980,15 +3057,20 @@ onBeforeUnmount(() => {
           aria-labelledby="estanteModalTitle"
           @click.self="closeEstanteModal"
         >
-          <div class="bg-white max-w-[480px] w-full rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+          <div class="bg-white max-w-[520px] w-full rounded-2xl shadow-2xl overflow-hidden flex flex-col">
             <div class="bg-[#0F2548] px-5 py-4 flex items-center justify-between border-b border-[#C5A059]/30">
               <div class="flex items-center gap-3">
                 <div class="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center text-[#C5A059] shadow-sm">
                   <span class="material-symbols-outlined text-[20px]">shelves</span>
                 </div>
-                <h3 id="estanteModalTitle" class="text-white font-bold text-base tracking-wide">
-                  Registrar Nuevo Estante
-                </h3>
+                <div class="flex flex-col">
+                  <h3 id="estanteModalTitle" class="text-white font-bold text-base tracking-wide">
+                    {{ editingRackNumber !== null ? 'Editar estante' : 'Registrar nuevo estante' }}
+                  </h3>
+                  <p class="text-[11px] text-white/70">
+                    {{ editingRackNumber !== null ? 'Ajusta la capacidad del estante seleccionado.' : 'Define la capacidad del nuevo estante.' }}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -2997,7 +3079,7 @@ onBeforeUnmount(() => {
                 aria-label="Cerrar"
                 @click="closeEstanteModal"
               >
-                ✕
+                X
               </button>
             </div>
 
@@ -3005,64 +3087,64 @@ onBeforeUnmount(() => {
               <div class="flex flex-col gap-3.5">
                 <div>
                   <label class="block font-bold text-[#1E293B] text-xs mb-1" for="regEstanteSelect">
-                    Estante: <span class="text-rose-600">*</span>
+                    Estante (número): <span class="text-rose-600">*</span>
                   </label>
-                  <div class="relative">
-                    <select
-                      id="regEstanteSelect"
-                      v-model="regEstanteSelect"
-                      class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
-                      required
-                      @change="estanteError = ''"
-                    >
-                      <option value="" disabled>Seleccionar estante...</option>
-                      <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
-                    </select>
-                    <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
-                      <span class="material-symbols-outlined text-base">expand_more</span>
-                    </div>
-                  </div>
+                  <select
+                    v-if="editingRackNumber !== null"
+                    id="regEstanteSelect"
+                    v-model.number="regEstanteSelect"
+                    class="inventory-input w-full !h-11 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs"
+                    required
+                    @change="onEditRackSelected"
+                  >
+                    <option v-for="rack in shelfRacks" :key="rack.rackNumber" :value="rack.rackNumber">
+                      Estante {{ rack.rackNumber }} ({{ rack.columns }} col · {{ rack.levels }} niv)
+                    </option>
+                  </select>
+                  <input
+                    v-else
+                    id="regEstanteSelect"
+                    v-model.number="regEstanteSelect"
+                    type="number"
+                    min="1"
+                    class="inventory-input w-full !h-11 !min-h-0 !px-3 !py-0 bg-slate-100 text-slate-600 !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none !text-xs"
+                    disabled
+                    required
+                  />
+                  <p v-if="editingRackNumber !== null" class="mt-1 text-[10px] text-slate-500">
+                    Solo el último estante puede eliminarse.
+                  </p>
                 </div>
 
-                <div>
-                  <label class="block font-bold text-[#1E293B] text-xs mb-1" for="regColumnaSelect">
-                    Columna: <span class="text-rose-600">*</span>
-                  </label>
-                  <div class="relative">
-                    <select
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block font-bold text-[#1E293B] text-xs mb-1" for="regColumnaSelect">
+                      Columnas: <span class="text-rose-600">*</span>
+                    </label>
+                    <input
                       id="regColumnaSelect"
-                      v-model="regColumnaSelect"
-                      class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
+                      v-model.number="regColumnaSelect"
+                      type="number"
+                      min="1"
+                      class="inventory-input w-full !h-11 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs"
                       required
-                      @change="estanteError = ''"
-                    >
-                      <option value="" disabled>Seleccionar columna...</option>
-                      <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
-                    </select>
-                    <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
-                      <span class="material-symbols-outlined text-base">expand_more</span>
-                    </div>
+                      @input="estanteError = ''"
+                    />
                   </div>
-                </div>
 
-                <div>
-                  <label class="block font-bold text-[#1E293B] text-xs mb-1" for="regNivelSelect">
-                    Estantería / Nivel: <span class="text-rose-600">*</span>
-                  </label>
-                  <div class="relative">
-                    <select
+                  <div>
+                    <label class="block font-bold text-[#1E293B] text-xs mb-1" for="regNivelSelect">
+                      Niveles: <span class="text-rose-600">*</span>
+                    </label>
+                    <input
                       id="regNivelSelect"
-                      v-model="regNivelSelect"
-                      class="inventory-select w-full !h-11 !min-h-0 !pl-3 !pr-8 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs cursor-pointer appearance-none"
+                      v-model.number="regNivelSelect"
+                      type="number"
+                      min="1"
+                      class="inventory-input w-full !h-11 !min-h-0 !px-3 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:outline-none focus:ring-2 focus:ring-[#1B396A] !text-xs"
                       required
-                      @change="estanteError = ''"
-                    >
-                      <option value="" disabled>Seleccionar nivel...</option>
-                      <option v-for="n in 10" :key="n" :value="String(n)">{{ n }}</option>
-                    </select>
-                    <div class="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-slate-400">
-                      <span class="material-symbols-outlined text-base">expand_more</span>
-                    </div>
+                      @input="estanteError = ''"
+                    />
                   </div>
                 </div>
               </div>
@@ -3077,29 +3159,61 @@ onBeforeUnmount(() => {
               </p>
 
               <div class="w-full border-t border-[#E2E8F0] my-1"></div>
-              <div class="flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  class="h-10 px-5 rounded-lg border border-[#E2E8F0] text-[#64748B] hover:bg-slate-100 text-xs font-bold transition-colors"
-                  :disabled="isSubmitting"
-                  @click="closeEstanteModal"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  class="h-10 px-6 rounded-lg bg-[#1B396A] hover:bg-[#244B88] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-60"
-                  :disabled="isSubmitting"
-                >
-                  <span>✓</span>
-                  <span>{{ isSubmitting ? 'Guardando...' : 'Guardar Estante' }}</span>
-                </button>
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <button
+                    v-if="editingRackNumber === null"
+                    type="button"
+                    class="h-10 px-4 rounded-lg border border-[#CBD5E1] text-[#1B396A] hover:bg-slate-50 text-xs font-bold transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
+                    :disabled="isSubmitting || shelfRacks.length === 0"
+                    @click="startEditShelfMode"
+                  >
+                    <span class="material-symbols-outlined text-[16px]">edit</span>
+                    <span>Editar estante</span>
+                  </button>
+                  <button
+                    v-else
+                    type="button"
+                    class="h-10 px-4 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-bold transition-colors inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                    :disabled="isSubmitting || editingRackNumber !== maxRackNumber"
+                    :title="editingRackNumber !== maxRackNumber ? 'Solo se puede eliminar el último estante' : 'Eliminar estante seleccionado'"
+                    @click="confirmDeleteShelf(editingRackNumber!)"
+                  >
+                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                    <span>Eliminar estante</span>
+                  </button>
+                </div>
+                <div class="flex items-center gap-3">
+                  <button
+                    v-if="editingRackNumber !== null"
+                    type="button"
+                    class="h-10 px-4 rounded-lg border border-[#E2E8F0] text-[#64748B] hover:bg-slate-100 text-xs font-bold transition-colors"
+                    :disabled="isSubmitting"
+                    @click="startCreateShelfMode"
+                  >
+                    Nuevo estante
+                  </button>
+                  <button
+                    type="button"
+                    class="h-10 px-5 rounded-lg border border-[#E2E8F0] text-[#64748B] hover:bg-slate-100 text-xs font-bold transition-colors"
+                    :disabled="isSubmitting"
+                    @click="closeEstanteModal"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    class="h-10 px-6 rounded-lg bg-[#1B396A] hover:bg-[#244B88] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-60"
+                    :disabled="isSubmitting"
+                  >
+                    <span>{{ isSubmitting ? 'Guardando...' : (editingRackNumber !== null ? 'Guardar cambios' : 'Guardar estante') }}</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>
         </div>
-
-        <!-- Modal 5: Registrar Nuevo Tema -->
+<!-- Modal 5: Registrar Nuevo Tema -->
         <div
           v-if="showTemasModal"
           class="fixed inset-0 z-50 bg-[#001838]/60 backdrop-blur-sm flex items-center justify-center p-4"
@@ -3318,3 +3432,4 @@ onBeforeUnmount(() => {
   }
 }
 </style>
+

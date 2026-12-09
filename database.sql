@@ -14,7 +14,7 @@ DROP TABLE IF EXISTS Book_Topic CASCADE;
 DROP TABLE IF EXISTS Book_Author CASCADE;
 DROP TABLE IF EXISTS Loan CASCADE;
 DROP TABLE IF EXISTS Book CASCADE;
-DROP TABLE IF EXISTS Borrower CASCADE;
+DROP TABLE IF EXISTS user_access CASCADE;
 DROP TABLE IF EXISTS Role CASCADE;
 DROP TABLE IF EXISTS Topic CASCADE;
 DROP TABLE IF EXISTS Shelf CASCADE;
@@ -135,25 +135,13 @@ CREATE TABLE Role (
 );
 
 -- ----------------------------------------------------------------------------
--- 7. Tabla: Borrower (Prestamistas / Usuarios de Biblioteca: Alumnos, Docentes y Administrativos)
---    Desacoplada de TecNM_LoginControl mediante Llaves Foráneas Lógicas:
---    - studentid: Número de Control (exclusivo para Alumnos)
---    - employeeid: Clave de Empleado / Nómina (exclusivo para Docentes y Administrativos)
---    - institutional_id: Columna generada que unifica el identificador institucional único
+-- 7. Tabla: user_access (Mapeo de correo institucional LoginControl -> rol de biblioteca)
+--    Los usuarios viven en TecNM_LoginControl; aquí solo se autoriza su correo.
+--    Los correos no registrados se consideran rol Lector por defecto.
 -- ----------------------------------------------------------------------------
-CREATE TABLE Borrower (
+CREATE TABLE user_access (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(150) NOT NULL,
-    borrower_type VARCHAR(20) NOT NULL DEFAULT 'Alumno',
-    studentid VARCHAR(30) NULL UNIQUE,
-    employeeid VARCHAR(30) NULL UNIQUE,
-    institutional_id VARCHAR(30) GENERATED ALWAYS AS (COALESCE(studentid, employeeid)) STORED UNIQUE,
-    major VARCHAR(100) NULL,
-    semester VARCHAR(20) NULL,
-    time VARCHAR(50) NULL,
-    gender VARCHAR(20) NULL,
-    phoneNumber VARCHAR(25) NULL,
-    email VARCHAR(150) NULL UNIQUE,
+    email VARCHAR(150) NOT NULL UNIQUE,
     role_id INT NOT NULL DEFAULT 3,
     -- Campos de Auditoría Obligatorios
     idUserCreate INT NOT NULL DEFAULT 1,
@@ -163,20 +151,8 @@ CREATE TABLE Borrower (
     idUserDelete INT NULL,
     dateDelete TIMESTAMP NULL,
     idStatus BIT(1) NOT NULL DEFAULT B'1',
-    -- Llaves Foráneas y Restricciones de Integridad (3FN)
-    CONSTRAINT fk_borrower_role FOREIGN KEY (role_id) REFERENCES Role(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT chk_borrower_gender
-        CHECK (gender IS NULL OR gender IN ('Masculino', 'Femenino')),
-    CONSTRAINT chk_borrower_type
-        CHECK (borrower_type IN ('Alumno', 'Docente', 'Administrativo', 'Otro')),
-    CONSTRAINT chk_borrower_identifier_by_type
-        CHECK (
-            (borrower_type = 'Alumno' AND employeeid IS NULL)
-            OR
-            (borrower_type IN ('Docente', 'Administrativo') AND studentid IS NULL AND semester IS NULL)
-            OR
-            (borrower_type = 'Otro' AND studentid IS NULL AND semester IS NULL)
-        )
+    -- Llaves Foráneas y Restricciones de Integridad
+    CONSTRAINT fk_user_access_role FOREIGN KEY (role_id) REFERENCES Role(id) ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- ----------------------------------------------------------------------------
 -- 8. Tabla: Loan (Préstamos)
@@ -185,7 +161,7 @@ CREATE TABLE Loan (
     id SERIAL PRIMARY KEY,
     loan_folio VARCHAR(20) NULL UNIQUE,
     book_id INT NOT NULL,
-    borrower_id INT NOT NULL,
+    external_user_id UUID NOT NULL,
     startDate DATE NOT NULL DEFAULT CURRENT_DATE,
     dueDate DATE NOT NULL,
     returnDate DATE NULL,
@@ -198,9 +174,8 @@ CREATE TABLE Loan (
     idUserDelete INT NULL,
     dateDelete TIMESTAMP NULL,
     idStatus BIT(1) NOT NULL DEFAULT B'1',
-    -- Llaves Foráneas
-    CONSTRAINT fk_loan_book FOREIGN KEY (book_id) REFERENCES Book(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT fk_loan_borrower FOREIGN KEY (borrower_id) REFERENCES Borrower(id) ON UPDATE CASCADE ON DELETE RESTRICT
+    -- Llaves Foráneas (el usuario externo se valida contra LoginControl vía API)
+    CONSTRAINT fk_loan_book FOREIGN KEY (book_id) REFERENCES Book(id) ON UPDATE CASCADE ON DELETE RESTRICT
 );
 
 -- ----------------------------------------------------------------------------
@@ -287,7 +262,7 @@ CREATE TABLE Visit (
     visitor_type VARCHAR(20) NOT NULL DEFAULT 'Alumno',
     gender VARCHAR(20) NOT NULL,
     major_id INT NULL,
-    librarian_id INT NOT NULL,
+    librarian_external_id UUID NULL,
     service_id INT NOT NULL,
     entryDate TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     shift VARCHAR(20) NOT NULL DEFAULT 'Matutino',
@@ -302,7 +277,6 @@ CREATE TABLE Visit (
     idStatus BIT(1) NOT NULL DEFAULT B'1',
     -- Llaves Foráneas y Restricciones
     CONSTRAINT fk_visit_major FOREIGN KEY (major_id) REFERENCES Major(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT fk_visit_librarian FOREIGN KEY (librarian_id) REFERENCES Borrower(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_visit_service FOREIGN KEY (service_id) REFERENCES Service(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT chk_visit_shift CHECK (shift IN ('Matutino', 'Vespertino')),
     CONSTRAINT chk_visit_visitor_type CHECK (visitor_type IN ('Alumno', 'Docente', 'Administrativo', 'Otro')),
@@ -603,54 +577,14 @@ INSERT INTO Role (id, name, description, idUserCreate, dateCreate, idStatus) VAL
 (3, 'Lector', 'Consulta de catálogo e historial propio de préstamos y visitas', 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('Role_id_seq', (SELECT MAX(id) FROM Role));
 
--- 9. Prestamistas / Usuarios (Borrower) con correos institucionales '@monclova.tecnm.mx'
---    Incluye Bibliotecarios reales (Araceli y Oscar) y Alumnos reales de préstamos
-INSERT INTO Borrower (id, name, borrower_type, studentid, employeeid, major, semester, time, gender, phoneNumber, email, role_id, idUserCreate, dateCreate, idStatus) VALUES
-(1, 'Araceli', 'Administrativo', NULL, 'BIB-MON-001', 'Bibliotecario - Área de Circulación', NULL, 'Matutino', 'Femenino', NULL, 'araceli.biblioteca@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1'),
-(2, 'Oscar', 'Administrativo', NULL, 'BIB-MON-002', 'Bibliotecario - Área de Circulación', NULL, 'Vespertino', 'Masculino', NULL, 'oscar.biblioteca@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1');
-SELECT setval('Borrower_id_seq', (SELECT MAX(id) FROM Borrower));
-INSERT INTO Borrower (name, borrower_type, studentid, employeeid, major, semester, time, gender, phoneNumber, email, role_id, idUserCreate, dateCreate, idStatus) VALUES
-('Diego Verastegui Carrillo', 'Alumno', 'N24050251', NULL, 'Ingeniería Industrial', NULL, 'Matutino', 'Masculino', '8661470480', 'n24050251@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Christian Alonso Segovia Ambriz', 'Alumno', 'I21050385', NULL, 'Ingeniería Informática', NULL, 'Vespertino', 'Masculino', '8661616633', 'i21050385@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Kenia Aide Martinez Vallesteros', 'Alumno', 'I25050370', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Femenino', '8663886402', 'i25050370@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Oscar Uriel Soria', 'Alumno', 'INE-OSCAR', NULL, 'Sin especificar (INE)', NULL, 'Matutino', 'Masculino', '8662139499', 'oscar.soria@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Nery Eli Amador Facundo', 'Alumno', 'N25050276', NULL, 'Ingeniería Industrial', NULL, 'Matutino', 'Masculino', '8661503998', 'n25050276@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Raul de Jesus Berlanga. M', 'Alumno', 'I24050400', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Masculino', '8661625795', 'i24050400@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Xóchitl Mesta Alanis', 'Alumno', 'I24050387', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Femenino', '8661386510', 'i24050387@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Leslie Sofia Perez Romo', 'Alumno', 'I2505555', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Femenino', '8662000591', 'i2505555@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Mario Alejandro Mtz.', 'Alumno', 'I25050368', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Masculino', '8661345456', 'i25050368@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Stephanny Elizabeth Torres R.', 'Alumno', 'I25050386', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Femenino', '8662532849', 'i25050386@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Sebastian Ponce Carmona', 'Alumno', 'I25050377', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Masculino', '8662565888', 'i25050377@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Daniela Vianey Garcia', 'Alumno', 'I25050363', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Femenino', '8662124481', 'i25050363@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Elizabeth Anabely Garcia', 'Alumno', 'I25050364', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Femenino', '8666503851', 'i25050364@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Jesus Armando Sendejo', 'Alumno', 'I24050394', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Masculino', '8661854586', 'i24050394@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1'),
-('Cesar Emmanuel Vallejo', 'Alumno', 'I23050364', NULL, 'Ingeniería Informática', NULL, 'Matutino', 'Masculino', '8661651892', 'i23050364@monclova.tecnm.mx', 3, 1, CURRENT_TIMESTAMP, B'1')
-ON CONFLICT (studentid) DO NOTHING;
+-- 9. Accesos por correo institucional (user_access)
+--    Admin y Bibliotecario se autorizan aquí; el resto de correos son Lector por defecto.
+INSERT INTO user_access (email, role_id, idUserCreate, dateCreate, idStatus) VALUES
+('i23050333@monclova.tecnm.mx', 1, 1, CURRENT_TIMESTAMP, B'1'),
+('i23050353@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1')
+ON CONFLICT (email) DO NOTHING;
 
--- 10. Préstamos (Loan)
-INSERT INTO Loan (book_id, borrower_id, startDate, dueDate, returnDate, responsible, idUserCreate, dateCreate, idStatus) VALUES
-((SELECT id FROM Book WHERE folio = '1932'), (SELECT id FROM Borrower WHERE studentid = 'N24050251'), '2026-09-01', '2026-09-04', NULL, 'Araceli', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '4346'), (SELECT id FROM Borrower WHERE studentid = 'I21050385'), '2026-09-02', '2026-09-05', NULL, 'Araceli', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '5005'), (SELECT id FROM Borrower WHERE studentid = 'I21050385'), '2026-09-02', '2026-09-05', NULL, 'Araceli', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '4343'), (SELECT id FROM Borrower WHERE studentid = 'I25050370'), '2026-09-04', '2026-09-08', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '4075'), (SELECT id FROM Borrower WHERE studentid = 'INE-OSCAR'), '2026-09-04', '2026-09-08', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1611'), (SELECT id FROM Borrower WHERE studentid = 'N25050276'), '2026-09-02', '2026-09-05', NULL, 'Araceli', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '3547'), (SELECT id FROM Borrower WHERE studentid = 'N25050276'), '2026-08-24', '2026-08-27', '2026-08-27', 'Araceli', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1799'), (SELECT id FROM Borrower WHERE studentid = 'I24050400'), '2026-08-31', '2026-09-04', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '4812'), (SELECT id FROM Borrower WHERE studentid = 'I24050400'), '2026-08-31', '2026-09-04', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1765'), (SELECT id FROM Borrower WHERE studentid = 'I24050400'), '2026-08-31', '2026-09-04', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '4686'), (SELECT id FROM Borrower WHERE studentid = 'I24050387'), '2026-08-31', '2026-09-04', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '263'), (SELECT id FROM Borrower WHERE studentid = 'I24050387'), '2026-08-31', '2026-09-04', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1764'), (SELECT id FROM Borrower WHERE studentid = 'I2505555'), '2026-08-26', '2026-08-31', NULL, 'Araceli', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '3542'), (SELECT id FROM Borrower WHERE studentid = 'I25050368'), '2026-08-27', '2026-08-31', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1536'), (SELECT id FROM Borrower WHERE studentid = 'I25050386'), '2026-08-27', '2026-08-31', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1766'), (SELECT id FROM Borrower WHERE studentid = 'I25050377'), '2026-08-27', '2026-08-31', '2026-08-31', 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1535'), (SELECT id FROM Borrower WHERE studentid = 'I25050363'), '2026-08-27', '2026-08-31', '2026-08-31', 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '4536'), (SELECT id FROM Borrower WHERE studentid = 'I25050364'), '2026-08-27', '2026-08-31', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1767'), (SELECT id FROM Borrower WHERE studentid = 'I25050364'), '2026-08-27', '2026-08-31', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1534'), (SELECT id FROM Borrower WHERE studentid = 'I24050394'), '2026-08-28', '2026-09-01', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '1269'), (SELECT id FROM Borrower WHERE studentid = 'I24050394'), '2026-08-28', '2026-09-01', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1'),
-((SELECT id FROM Book WHERE folio = '3002'), (SELECT id FROM Borrower WHERE studentid = 'I23050364'), '2026-08-31', '2026-09-04', NULL, 'Oscar', 1, CURRENT_TIMESTAMP, B'1');
+-- 10. Préstamos (Loan): se generan en tiempo de ejecución al canjear usuarios reales de LoginControl.
 
 
 -- 11. Catálogo de Servicios de Biblioteca (Service)
@@ -675,11 +609,11 @@ INSERT INTO Major (id, name, idUserCreate, dateCreate, idStatus) VALUES
 SELECT setval('Major_id_seq', (SELECT MAX(id) FROM Major));
 
 -- 12. Visitas de prueba (Visit)
-INSERT INTO Visit (id, visitor_name, visitor_type, gender, major_id, librarian_id, service_id, entryDate, shift, notes, idUserCreate, dateCreate, idStatus) VALUES
-(1, 'Carlos Alberto Mendoza Rivas', 'Alumno', 'Masculino', 1, 1, 1, CURRENT_TIMESTAMP - INTERVAL '2 days', 'Matutino', 'Consulta de bibliografía para proyecto de Sistemas Operativos', 1, CURRENT_TIMESTAMP, B'1'),
-(2, 'Ana Sofía Garza Villalobos', 'Alumno', 'Femenino', 1, 1, 2, CURRENT_TIMESTAMP - INTERVAL '1 day', 'Matutino', 'Acceso a base de datos digital IEEE', 1, CURRENT_TIMESTAMP, B'1'),
-(3, 'Luis Fernando Treviño Peña', 'Alumno', 'Masculino', 6, 2, 3, CURRENT_TIMESTAMP - INTERVAL '4 hours', 'Vespertino', 'Reunión de equipo para proyecto integrador', 1, CURRENT_TIMESTAMP, B'1'),
-(4, 'Ing. Roberto Hernández Dávila', 'Docente', 'Masculino', NULL, 2, 4, CURRENT_TIMESTAMP - INTERVAL '1 hour', 'Matutino', 'Clase de Bases de Datos en sala audiovisual', 1, CURRENT_TIMESTAMP, B'1');
+INSERT INTO Visit (id, visitor_name, visitor_type, gender, major_id, librarian_external_id, service_id, entryDate, shift, notes, idUserCreate, dateCreate, idStatus) VALUES
+(1, 'Carlos Alberto Mendoza Rivas', 'Alumno', 'Masculino', 1, NULL, 1, CURRENT_TIMESTAMP - INTERVAL '2 days', 'Matutino', 'Consulta de bibliografía para proyecto de Sistemas Operativos', 1, CURRENT_TIMESTAMP, B'1'),
+(2, 'Ana Sofía Garza Villalobos', 'Alumno', 'Femenino', 1, NULL, 2, CURRENT_TIMESTAMP - INTERVAL '1 day', 'Matutino', 'Acceso a base de datos digital IEEE', 1, CURRENT_TIMESTAMP, B'1'),
+(3, 'Luis Fernando Treviño Peña', 'Alumno', 'Masculino', 6, NULL, 3, CURRENT_TIMESTAMP - INTERVAL '4 hours', 'Vespertino', 'Reunión de equipo para proyecto integrador', 1, CURRENT_TIMESTAMP, B'1'),
+(4, 'Ing. Roberto Hernández Dávila', 'Docente', 'Masculino', NULL, NULL, 4, CURRENT_TIMESTAMP - INTERVAL '1 hour', 'Matutino', 'Clase de Bases de Datos en sala audiovisual', 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('Visit_id_seq', (SELECT MAX(id) FROM Visit));
 
 -- ============================================================================
@@ -780,8 +714,8 @@ CREATE TRIGGER trg_audit_loan
     AFTER INSERT OR UPDATE OR DELETE ON Loan
     FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
 
-CREATE TRIGGER trg_audit_borrower
-    AFTER INSERT OR UPDATE OR DELETE ON Borrower
+CREATE TRIGGER trg_audit_user_access
+    AFTER INSERT OR UPDATE OR DELETE ON user_access
     FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
 
 CREATE TRIGGER trg_audit_visit
@@ -818,19 +752,14 @@ GROUP BY
     COALESCE(m.name, 'No aplica'),
     s.name;
 
--- Vista 2: Detalle de Préstamos Activos y Vencidos con Identificador Institucional Único
+-- Vista 2: Detalle de Préstamos Activos y Vencidos (usuario externo de LoginControl)
 CREATE OR REPLACE VIEW vw_active_loans_detail AS
 SELECT
     l.id AS loan_id,
+    l.loan_folio,
     bk.folio,
     bk.title AS book_title,
-    b.name AS borrower_name,
-    b.borrower_type,
-    b.institutional_id,
-    b.studentid,
-    b.employeeid,
-    b.major,
-    b.semester,
+    l.external_user_id,
     l.startDate,
     l.dueDate,
     l.returnDate,
@@ -843,7 +772,6 @@ SELECT
     END AS loan_status
 FROM Loan l
 INNER JOIN Book bk ON bk.id = l.book_id
-INNER JOIN Borrower b ON b.id = l.borrower_id
 WHERE l.idStatus = B'1';
 
 -- Vista 3: Métricas Consolidadas de Inventario Bibliotecario

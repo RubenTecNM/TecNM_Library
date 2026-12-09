@@ -15,13 +15,13 @@ public interface IAttendanceService
 
     Task<(VisitDto? Visit, string? ErrorMessage, int StatusCode)> CreateVisitAsync(
         CreateVisitRequest req,
-        int? sessionLibrarianId,
+        Guid? sessionLibrarianExternalId,
         CancellationToken cancellationToken = default);
 
     Task<(VisitDto? Visit, string? ErrorMessage, int StatusCode)> UpdateVisitAsync(
         int id,
         UpdateVisitRequest req,
-        int? sessionLibrarianId,
+        Guid? sessionLibrarianExternalId,
         CancellationToken cancellationToken = default);
 
     Task<bool> SoftDeleteVisitAsync(int id, CancellationToken cancellationToken = default);
@@ -71,7 +71,7 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
 
     public async Task<(VisitDto? Visit, string? ErrorMessage, int StatusCode)> CreateVisitAsync(
         CreateVisitRequest req,
-        int? sessionLibrarianId,
+        Guid? sessionLibrarianExternalId,
         CancellationToken cancellationToken = default)
     {
         var cleanName = req.VisitorName?.Trim();
@@ -133,12 +133,6 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
             return (null, "El servicio seleccionado no existe en el catálogo.", StatusCodes.Status400BadRequest);
         }
 
-        var librarianId = await ResolveLibrarianIdAsync(sessionLibrarianId, cancellationToken);
-        if (librarianId is null)
-        {
-            return (null, "No se encontró un bibliotecario o administrador activo para registrar la visita.", StatusCodes.Status400BadRequest);
-        }
-
         // Siempre usar la fecha y hora actual del servidor en zona horaria local (Monclova)
         // para impedir fechas pasadas o futuras manipuladas desde el cliente.
         var entryDate = GetCampusLocalNowUnspecified();
@@ -150,12 +144,11 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
             VisitorType = normalizedType,
             Gender = normalizedGender,
             MajorId = major?.Id,
-            LibrarianId = librarianId.Value,
+            LibrarianExternalId = sessionLibrarianExternalId,
             ServiceId = service.Id,
             EntryDate = entryDate,
             Shift = normalizedShift,
             Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim(),
-            IdUserCreate = librarianId.Value,
             DateCreate = nowUnspecified,
             IdStatus = true
         };
@@ -171,7 +164,7 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
     public async Task<(VisitDto? Visit, string? ErrorMessage, int StatusCode)> UpdateVisitAsync(
         int id,
         UpdateVisitRequest req,
-        int? sessionLibrarianId,
+        Guid? sessionLibrarianExternalId,
         CancellationToken cancellationToken = default)
     {
         var visit = await db.Visits.FirstOrDefaultAsync(v => v.Id == id, cancellationToken);
@@ -239,12 +232,6 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
             return (null, "El servicio seleccionado no existe en el catálogo.", StatusCodes.Status400BadRequest);
         }
 
-        var librarianId = await ResolveLibrarianIdAsync(sessionLibrarianId, cancellationToken);
-        if (librarianId is null)
-        {
-            return (null, "No se encontró un bibliotecario o administrador activo para auditar la edición.", StatusCodes.Status400BadRequest);
-        }
-
         visit.VisitorName = cleanName;
         visit.VisitorType = normalizedType;
         visit.Gender = normalizedGender;
@@ -252,9 +239,11 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
         visit.ServiceId = service.Id;
         visit.Shift = normalizedShift;
         visit.Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim();
+        if (sessionLibrarianExternalId.HasValue)
+        {
+            visit.LibrarianExternalId = sessionLibrarianExternalId;
+        }
 
-        // Campos de auditoría de actualización
-        visit.IdUserUpdate = librarianId.Value;
         visit.DateUpdate = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
 
         await db.SaveChangesAsync(cancellationToken);
@@ -276,30 +265,6 @@ public sealed class AttendanceService(TecNMDbContext db) : IAttendanceService
         visit.DateDelete = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
         await db.SaveChangesAsync(cancellationToken);
         return true;
-    }
-
-    private async Task<int?> ResolveLibrarianIdAsync(int? sessionLibrarianId, CancellationToken cancellationToken)
-    {
-        if (sessionLibrarianId is > 0)
-        {
-            var exists = await db.Borrowers
-                .AsNoTracking()
-                .AnyAsync(b => b.Id == sessionLibrarianId.Value && b.IdStatus, cancellationToken);
-            if (exists)
-            {
-                return sessionLibrarianId.Value;
-            }
-        }
-
-        var staffId = await db.Borrowers
-            .AsNoTracking()
-            .Where(b => b.IdStatus && (b.RoleId == 2 || b.RoleId == 1))
-            .OrderByDescending(b => b.RoleId)
-            .ThenBy(b => b.Id)
-            .Select(b => (int?)b.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return staffId;
     }
 
     private static DateTime GetCampusLocalNowUnspecified()

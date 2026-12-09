@@ -27,7 +27,7 @@ flowchart LR
 
 - **Formato de entrada y salida:** `application/json; charset=utf-8`
 - **Borrado lógico (Soft Delete):** Ningún `DELETE` borra filas físicamente; actualiza `idStatus = B'0'` y `dateDelete` para preservar auditoría.
-- **Autenticación:** Delegada a `TecNM_LoginControl` (sin login local).
+- **Autenticación:** Delegada a `TecNM_LoginControl` (sin login local). El canje `/auth/remote-login` crea la cookie de sesión `library_session` (HttpOnly); el rol se resuelve por correo en `user_access` (`Admin`, `Bibliotecario`, `Lector`; los correos no registrados quedan como `Lector`).
 
 ### Códigos de Respuesta HTTP Estándar
 
@@ -41,7 +41,7 @@ flowchart LR
 
 ---
 
-## 2. Mapa Maestro de APIs (5 Módulos • 24 Endpoints)
+## 2. Mapa Maestro de APIs (7 Módulos • 30 Endpoints)
 
 | # | Módulo | Prefijo | Endpoints | Controlador Backend | Cliente Frontend |
 | :---: | :--- | :--- | :---: | :--- | :--- |
@@ -50,6 +50,8 @@ flowchart LR
 | 3 | **Circulación y Préstamos** | `/api/circulation` | 4 | `backend/Features/Circulation/CirculationController.cs` | `frontend/src/modules/circulation/api/circulationApi.ts` |
 | 4 | **Registro de Asistencias** | `/api/attendance` | 5 | `backend/Features/Attendance/AttendanceController.cs` | `frontend/src/modules/attendance/api/attendanceApi.ts` |
 | 5 | **Dashboard General** | `/api/dashboard` | 1 | `backend/Features/Dashboard/DashboardController.cs` | `frontend/src/modules/dashboard/api/dashboardApi.ts` |
+| 6 | **Autenticación** | `/auth`, `/api/auth` | 3 | `backend/Features/Auth/RemoteAuthController.cs` | `frontend/src/shared/composables/useAuth.ts` |
+| 7 | **Accesos por rol** | `/api/admin/user-access` | 3 | `backend/Features/Auth/UserAccessController.cs` | `frontend/src/modules/admin/views/AdminPanelView.vue` |
 
 ---
 
@@ -172,11 +174,13 @@ Controla el ciclo completo de préstamos (`Loan`), renovaciones, devoluciones, f
 | Campo | Tipo | Requerido | Descripción |
 | :--- | :--- | :---: | :--- |
 | `folio` | `string` | Sí | Folio único del libro a prestar. |
-| `bookTitle` | `string?` | No | Título de referencia opcional. |
-| `studentName` | `string` | Sí | Nombre completo del solicitante. |
-| `controlNumber` | `string` | Sí | Número de control o identificador institucional. |
-| `careerKey` | `string` | Sí | Clave o nombre de la carrera del solicitante. |
-| `borrowerType` | `string?` | No (`"Alumno"`) | Tipo de prestamista (`Alumno`, `Docente`, `Administrativo`). |
+| `controlNumber` | `string` | Sí | Matrícula, correo o nombre completo del usuario; se resuelve contra `TecNM_LoginControl`. |
+| `bookTitle` | `string?` | No | Título de referencia opcional (ignorado, se toma del catálogo). |
+| `studentName` | `string?` | No | Compatibilidad; el nombre real se obtiene de `LoginControl`. |
+| `careerKey` | `string?` | No | Compatibilidad; la carrera real se obtiene de `LoginControl`. |
+| `borrowerType` | `string?` | No | Compatibilidad; el tipo real se obtiene de `LoginControl`. |
+
+> El préstamo guarda únicamente `external_user_id` (UUID de LoginControl). Nombre, matrícula, carrera y semestre se enriquecen al leer mediante la API `api/modules/users`. No existe tabla local `Borrower`.
 
 **Estructura de respuesta `CirculationSummaryDto` (`GET /api/circulation/loans`):**
 
@@ -197,7 +201,7 @@ Controla el ciclo completo de préstamos (`Loan`), renovaciones, devoluciones, f
 
 ## 6. Módulo 4 — Registro de Asistencias (`/api/attendance`)
 
-Administra la bitácora diaria de visitas (`Visit`) de forma **independiente al padrón `Borrower`** y expone el catálogo normalizado de carreras (`Major`).
+Administra la bitácora diaria de visitas (`Visit`) con datos propios del visitante y expone el catálogo normalizado de carreras (`Major`).
 
 - **Archivos Backend:** `AttendanceController.cs`, `AttendanceService.cs`, `AttendanceDtos.cs`.
 - **Archivo Frontend:** `frontend/src/modules/attendance/api/attendanceApi.ts`.
@@ -218,7 +222,7 @@ Administra la bitácora diaria de visitas (`Visit`) de forma **independiente al 
 | :--- | :--- |
 | **Fecha / Hora inmutable** | Ignora cualquier fecha manipulada por el cliente y asigna siempre la fecha y hora local actual de **Monclova** (`America/Monterrey` / `Central Standard Time (Mexico)`). |
 | **Carrera condicional (`majorId`)** | Si `visitorType = "Alumno"`, `majorId` es **obligatorio** y debe existir en `Major`. Si es `Docente`, `Administrativo` u `Otro`, el servidor guarda `major_id = NULL`. |
-| **Bibliotecario responsable** | Resuelve `librarian_id` desde claims JWT (`NameIdentifier`/`sub`), encabezado opcional `X-Librarian-Id`, o el personal bibliotecario activo (`RoleId` 2 o 1). |
+| **Bibliotecario responsable** | Guarda `librarian_external_id` (UUID) tomado del claim `sub`/`NameIdentifier` de la sesión de LoginControl. |
 
 ### 6.3 Contratos JSON Principales
 
@@ -259,7 +263,7 @@ Administra la bitácora diaria de visitas (`Visit`) de forma **independiente al 
 
 ## 7. Módulo 5 — Dashboard General (`/api/dashboard`)
 
-Consolida en una sola petición RESTful todos los indicadores ejecutivos, series gráficas y rankings del Dashboard General leyendo directamente desde PostgreSQL (`Book`, `Visit`, `Loan`, `Borrower`, `Major`).
+Consolida en una sola petición RESTful todos los indicadores ejecutivos, series gráficas y rankings del Dashboard General leyendo desde PostgreSQL (`Book`, `Visit`, `Loan`) y enriqueciendo la carrera del prestatario desde `TecNM_LoginControl`.
 
 - **Archivos Backend:** `DashboardController.cs`, `DashboardService.cs`, `DashboardDtos.cs`.
 - **Archivo Frontend:** `frontend/src/modules/dashboard/api/dashboardApi.ts`.
@@ -286,7 +290,30 @@ Consolida en una sola petición RESTful todos los indicadores ejecutivos, series
 
 ---
 
-## 8. Guía Rápida de Pruebas (PowerShell y `curl`)
+## 8. Módulo 6 — Autenticación (`/auth`, `/api/auth`)
+
+Delega el inicio de sesión a `TecNM_LoginControl` y mantiene una sesión local basada en cookie.
+
+| Método | Ruta | Propósito | Códigos HTTP |
+| :---: | :--- | :--- | :---: |
+| `GET` | `/auth/remote-login` | Inicia el flujo con LoginControl (`ticket`) o completa el canje (`code`, `state`) y crea la cookie `library_session`. Sin `ticket`/`code` redirige al portal de LoginControl para iniciar sesión y lanzar el módulo | `302` |
+| `GET` | `/api/auth/me` | Devuelve el usuario de la sesión (`id`, `name`, `role`, `institutionalId`) | `200`, `401` |
+| `POST` | `/api/auth/logout` | Elimina la sesión y la cookie | `204` |
+
+- El rol se resuelve por los correos devueltos por LoginControl contra la tabla `user_access`. Sin coincidencia: `Lector`.
+- `ModuleAccess:ApiKey` debe ser una clave hexadecimal de 64 caracteres emitida por LoginControl.
+
+## 9. Módulo 7 — Accesos por Rol (`/api/admin/user-access`)
+
+Autoriza correos institucionales y les asigna rol dentro del módulo de biblioteca.
+
+| Método | Ruta | Propósito | Códigos HTTP |
+| :---: | :--- | :--- | :---: |
+| `GET` | `/api/admin/user-access` | Lista los accesos activos (`id`, `email`, `roleId`, `roleName`, `dateCreate`) | `200` |
+| `POST` | `/api/admin/user-access` | Crea o actualiza un acceso (`{ "email": "...", "role": "Admin\|Bibliotecario\|Lector" }`) | `200`, `400` |
+| `DELETE` | `/api/admin/user-access/{id}` | Revoca el acceso mediante borrado lógico (`idStatus = B'0'`) | `204`, `404` |
+
+## 10. Guía Rápida de Pruebas (PowerShell y `curl`)
 
 ```powershell
 # 1. Verificar salud del backend

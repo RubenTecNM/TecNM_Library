@@ -36,6 +36,10 @@ services:
       ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:?Falta POSTGRES_DB en .env};Username=${POSTGRES_USER:?Falta POSTGRES_USER en .env};Password=${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
       Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:-http://localhost:6050,http://127.0.0.1:6050}
       Backups__Directory: /backups
+      ModuleAccess__ModuleId: ${MODULE_ACCESS_MODULE_ID:-}
+      ModuleAccess__ApiKey: ${MODULE_ACCESS_API_KEY:-}
+      ModuleAccess__ExchangeUrl: ${MODULE_ACCESS_EXCHANGE_URL:-}
+      ModuleAccess__AuthorizeUrl: ${MODULE_ACCESS_AUTHORIZE_URL:-}
       TZ: America/Monterrey
     volumes:
       - backups_data:/backups
@@ -59,6 +63,8 @@ services:
     container_name: tecnm-library-nginx
     ports:
       - "${TECNM_FRONTEND_PORT:-6050}:6050"
+    volumes:
+      - ./.docker/certs:/https:ro
     networks:
       - public_network
     depends_on:

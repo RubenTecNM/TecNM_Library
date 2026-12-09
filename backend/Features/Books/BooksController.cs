@@ -115,10 +115,17 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(shelves);
     }
 
-    [HttpPost("shelves")]
-    public async Task<ActionResult<ShelfDto>> CreateShelf([FromBody] CreateShelfRequest req)
+    [HttpGet("shelves/racks")]
+    public async Task<ActionResult<IEnumerable<ShelfRackDto>>> GetShelfRacks()
     {
-        var (shelf, error, isConflict) = await bookService.CreateShelfAsync(req);
+        var racks = await bookService.GetShelfRacksAsync();
+        return Ok(racks);
+    }
+
+    [HttpPost("shelves")]
+    public async Task<ActionResult<ShelfRackDto>> CreateShelf([FromBody] CreateShelfRequest req)
+    {
+        var (rack, error, isConflict) = await bookService.CreateShelfRackAsync(req);
         if (error is not null)
         {
             return isConflict
@@ -126,7 +133,39 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
                 : BadRequest(new { message = error });
         }
 
-        return Ok(shelf);
+        return Ok(rack);
+    }
+
+    [HttpPut("shelves/{rackNumber:int}")]
+    public async Task<ActionResult<ShelfRackDto>> UpdateShelf(int rackNumber, [FromBody] UpdateShelfRequest req)
+    {
+        var (rack, error, isNotFound, isConflict) = await bookService.UpdateShelfRackAsync(rackNumber, req);
+        if (isNotFound)
+        {
+            return NotFound(new { message = error });
+        }
+        if (error is not null)
+        {
+            return isConflict
+                ? Conflict(new { message = error })
+                : BadRequest(new { message = error });
+        }
+        return Ok(rack);
+    }
+
+    [HttpDelete("shelves/{rackNumber:int}")]
+    public async Task<IActionResult> DeleteShelf(int rackNumber)
+    {
+        var (deleted, error, isNotFound) = await bookService.DeleteShelfRackAsync(rackNumber);
+        if (isNotFound)
+        {
+            return NotFound(new { message = error });
+        }
+        if (!deleted)
+        {
+            return BadRequest(new { message = error });
+        }
+        return Ok(new { message = $"Estante {rackNumber} eliminado correctamente." });
     }
 
     [HttpGet("topics")]

@@ -5,7 +5,11 @@ using Microsoft.Extensions.Options;
 
 namespace TecNM.Api.Core.Identity;
 
-public sealed class MockBearerAuthenticationHandler(
+/// <summary>
+/// Autentica peticiones usando la cookie de sesión emitida tras el canje con LoginControl
+/// o un token Bearer equivalente.
+/// </summary>
+public sealed class SessionBearerAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
@@ -16,33 +20,34 @@ public sealed class MockBearerAuthenticationHandler(
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (!Request.Headers.TryGetValue("Authorization", out var authHeaderValues))
+        var token = Request.Cookies["library_session"];
+
+        if (string.IsNullOrWhiteSpace(token) && Request.Headers.TryGetValue("Authorization", out var authHeaderValues))
         {
-            return AuthenticateResult.NoResult();
+            var authHeader = authHeaderValues.ToString().Trim();
+            if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                token = authHeader["Bearer ".Length..].Trim();
+            }
         }
 
-        var authHeader = authHeaderValues.ToString().Trim();
-        if (!authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-        {
-            return AuthenticateResult.Fail("El encabezado Authorization debe usar el formato 'Bearer <token>'.");
-        }
-
-        var token = authHeader["Bearer ".Length..].Trim();
         if (string.IsNullOrWhiteSpace(token))
         {
-            return AuthenticateResult.Fail("Token Bearer vacío.");
+            return AuthenticateResult.NoResult();
         }
 
         var session = await identityProvider.ValidateTokenAsync(token, Context.RequestAborted);
         if (session is null)
         {
-            return AuthenticateResult.Fail("Token inválido o no reconocido por TecNM_LoginControl (Mock).");
+            return AuthenticateResult.Fail("Token invalido o no reconocido.");
         }
 
+        var externalId = session.ExternalUserId.ToString();
         var claims = new[]
         {
-            new Claim(ClaimTypes.NameIdentifier, session.UserId.ToString()),
-            new Claim("sub", session.UserId.ToString()),
+            new Claim(ClaimTypes.NameIdentifier, externalId),
+            new Claim("sub", externalId),
+            new Claim("external_user_id", externalId),
             new Claim("institutional_id", session.InstitutionalId),
             new Claim(ClaimTypes.Name, session.Name),
             new Claim(ClaimTypes.Role, session.Role),

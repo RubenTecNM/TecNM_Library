@@ -5,7 +5,7 @@ public class Loan
     public int Id { get; set; }
     public string? LoanFolio { get; set; }
     public int BookId { get; set; }
-    public int BorrowerId { get; set; }
+    public Guid ExternalUserId { get; set; }
     public DateOnly StartDate { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow);
     public DateOnly DueDate { get; set; }
     public DateOnly? ReturnDate { get; set; }
@@ -20,6 +20,5 @@ public class Loan
     public bool IdStatus { get; set; } = true;
 
     public Book? Book { get; set; }
-    public Borrower? Borrower { get; set; }
 }
 

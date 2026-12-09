@@ -92,7 +92,8 @@ public record UpdateBookStatusRequest(
     string? Note
 );
 
-public record CreateShelfRequest(string Name);
+public record CreateShelfRequest(int RackNumber, int Columns, int Levels);
+public record UpdateShelfRequest(int Columns, int Levels);
 public record CreateTopicRequest(string Name);
 
 public record ShelfDto(
@@ -101,6 +102,12 @@ public record ShelfDto(
     int EstanteNumber = 0,
     int ColumnNumber = 0,
     int LevelNumber = 0
+);
+public record ShelfRackDto(
+    int RackNumber,
+    int Columns,
+    int Levels,
+    int Positions
 );
 public record TopicDto(int Id, string Name);
 public record BookStatusDto(int Id, string Name);
