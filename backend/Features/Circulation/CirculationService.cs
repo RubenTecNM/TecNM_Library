@@ -133,15 +133,17 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
                 ?? matchedBorrower.EmployeeId
                 ?? string.Empty;
 
-            return new StudentDataDto(
-                Matricula: matricula,
-                Nombre: matchedBorrower.Name,
-                Carrera: matchedBorrower.Major ?? "Sin asignar",
-                Semestre: matchedBorrower.Semester,
-                Tipo: matchedBorrower.BorrowerType,
-                Correo: matchedBorrower.Email ?? string.Empty,
-                Turno: matchedBorrower.Time ?? "Matutino",
-                PrestamosActivos: activeLoansCount
+            var email = !string.IsNullOrWhiteSpace(matchedBorrower.Email)
+                ? matchedBorrower.Email
+                : matchedBorrower.BorrowerType == "Alumno"
+                    ? $"{matricula}@monclova.tecnm.mx"
+                    : $"{matricula.ToLowerInvariant()}@tecnm.local";
+
+            return MockStudentDataProvider.BuildStudentDataDto(
+                identificador: matricula,
+                nombreCompleto: matchedBorrower.Name,
+                correoInstitucional: email,
+                prestamosActivos: activeLoansCount
             );
         }
 
@@ -397,7 +399,7 @@ public sealed class CirculationService(TecNMDbContext db, IStudentDataProvider s
 
             var resolvedShift = !string.IsNullOrWhiteSpace(mockStudent?.Turno)
                 ? mockStudent.Turno
-                : "Matutino";
+                : MockStudentDataProvider.CalculateShift(DateTime.Now);
 
             borrower = new Borrower
             {

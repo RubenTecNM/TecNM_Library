@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using TecNM.Api.Features.Books;
 
 namespace TecNM.Api.Features.Circulation;
@@ -8,38 +10,37 @@ public interface IStudentDataProvider
     Task<StudentDataDto?> SearchAsync(string query);
 }
 
-public sealed class MockStudentDataProvider : IStudentDataProvider
+public sealed partial class MockStudentDataProvider : IStudentDataProvider
 {
-    private static readonly Dictionary<string, StudentDataDto> Seed = new(StringComparer.OrdinalIgnoreCase)
-    {
-        // Alumnos
-        ["21050001"] = new("21050001", "Carlos Eduardo Hernández López", "Ing. Informática", "8º", "Alumno", "21050001@monclova.tecnm.mx", "Matutino", 0),
-        ["21050002"] = new("21050002", "Sofía Guadalupe Martínez Garza", "Ing. Industrial", "6º", "Alumno", "21050002@monclova.tecnm.mx", "Matutino", 0),
-        ["22050015"] = new("22050015", "Diego Alejandro Ramírez Flores", "Ing. Mecatrónica", "4º", "Alumno", "22050015@monclova.tecnm.mx", "Vespertino", 0),
-        ["23050040"] = new("23050040", "Valeria Fernanda Castillo Morales", "Ing. en Gestión Empresarial", "2º", "Alumno", "23050040@monclova.tecnm.mx", "Matutino", 0),
-        ["21050319"] = new("21050319", "Carlos Eduardo González Mendoza", "Ing. Informática", "7º", "Alumno", "carlos.mendoza@monclova.tecnm.mx", "Matutino", 0),
-        ["20051280"] = new("20051280", "Lucía Fernanda Castillo Ríos", "Ing. en Gestión Empresarial", "9º", "Alumno", "lucia.castillo@monclova.tecnm.mx", "Vespertino", 0),
+    private sealed record ExternalBorrowerRecord(
+        string Identificador,
+        string NombreCompleto,
+        string CorreoInstitucional
+    );
 
-        // Docentes
-        ["DOC-ISC-014"] = new("DOC-ISC-014", "Ing. Roberto Carlos Garza Villarreal", "Ing. Informática", null, "Docente", "roberto.garza@monclova.tecnm.mx", "Matutino", 0),
-        ["DOC-IND-008"] = new("DOC-IND-008", "M.C. Patricia Elena Morales Ruiz", "Ing. Industrial", null, "Docente", "patricia.morales@monclova.tecnm.mx", "Vespertino", 0),
-        ["EMP-0412"] = new("EMP-0412", "Dr. Fernando Garza Ríos", "Ing. Mecatrónica", null, "Docente", "fernando.garza@monclova.tecnm.mx", "Matutino", 0),
+    // Simulación de la BD externa: únicamente Identificador, Nombre completo y Correo institucional
+    private static readonly ExternalBorrowerRecord[] ExternalDirectory =
+    [
+        // Alumnos (correo empieza con su Identificador)
+        new("I23050333", "Carlos Eduardo Hernández López", "I23050333@monclova.tecnm.mx"),
+        new("G24050112", "Valeria Fernanda Castillo Morales", "G24050112@monclova.tecnm.mx"),
+        new("N22050276", "Sofía Guadalupe Martínez Garza", "N22050276@monclova.tecnm.mx"),
+        new("H21050010", "Diego Alejandro Ramírez Flores", "H21050010@monclova.tecnm.mx"),
+        new("E25050040", "Andrea Lizeth Villarreal Soto", "E25050040@monclova.tecnm.mx"),
+        new("M20050199", "Luis Fernando Morales Ruiz", "M20050199@monclova.tecnm.mx"),
+        new("X23050001", "Jorge Alberto Garza Ríos", "X23050001@monclova.tecnm.mx"),
+        new("I19050088", "Lucía Fernanda Castillo Ríos", "I19050088@monclova.tecnm.mx"),
 
-        // Directivos
-        ["ADM-DIR-001"] = new("ADM-DIR-001", "Ing. Raúl Alejandro Morales Castro", "Dirección General", null, "Directivo", "direccion@monclova.tecnm.mx", "Matutino", 0),
+        // Personal (correo NO empieza con su Identificador)
+        new("EMP-0412", "Rubén Rodríguez Ramírez", "ruben.rr@monclova.tecnm.mx"),
+        new("DOC-ISC-014", "Ing. Roberto Carlos Garza Villarreal", "roberto.garza@monclova.tecnm.mx"),
+        new("DOC-IND-008", "M.C. Patricia Elena Morales Ruiz", "patricia.morales@monclova.tecnm.mx"),
+        new("ADM-DIR-001", "Ing. Raúl Alejandro Morales Castro", "direccion@monclova.tecnm.mx"),
+        new("ADM-ESC-003", "Lic. Laura Beatriz Sánchez Ortiz", "laura.sanchez@monclova.tecnm.mx"),
+        new("INT-MNT-005", "Juan Manuel Rodríguez Pérez", "juan.rodriguez@monclova.tecnm.mx"),
+    ];
 
-        // Administrativos
-        ["ADM-ESC-003"] = new("ADM-ESC-003", "Lic. Laura Beatriz Sánchez Ortiz", "Servicios Escolares", null, "Administrativo", "laura.sanchez@monclova.tecnm.mx", "Matutino", 0),
-        ["ADM-REC-007"] = new("ADM-REC-007", "C.P. Jorge Luis Treviño Mendoza", "Recursos Financieros", null, "Administrativo", "jorge.trevino@monclova.tecnm.mx", "Matutino", 0),
-
-        // Intendencia
-        ["INT-MNT-005"] = new("INT-MNT-005", "Juan Manuel Rodríguez Pérez", "Mantenimiento e Intendencia", null, "Intendencia", "juan.rodriguez@monclova.tecnm.mx", "Matutino", 0),
-    };
-
-    public Task<StudentDataDto?> GetByMatriculaAsync(string matricula)
-    {
-        return SearchAsync(matricula);
-    }
+    public Task<StudentDataDto?> GetByMatriculaAsync(string matricula) => SearchAsync(matricula);
 
     public Task<StudentDataDto?> SearchAsync(string query)
     {
@@ -51,31 +52,26 @@ public sealed class MockStudentDataProvider : IStudentDataProvider
         var clean = query.Trim();
         var normalizedQuery = BookService.NormalizeSearchText(clean);
 
-        // 1. Coincidencia exacta por matrícula o número de empleado
-        if (Seed.TryGetValue(clean, out var exactById))
+        var exact = ExternalDirectory.FirstOrDefault(item =>
+            string.Equals(item.Identificador, clean, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(item.CorreoInstitucional, clean, StringComparison.OrdinalIgnoreCase));
+
+        if (exact is not null)
         {
-            return Task.FromResult<StudentDataDto?>(exactById);
+            return Task.FromResult<StudentDataDto?>(
+                BuildStudentDataDto(exact.Identificador, exact.NombreCompleto, exact.CorreoInstitucional));
         }
 
-        // 2. Coincidencia exacta por correo institucional
-        var exactByEmail = Seed.Values.FirstOrDefault(item =>
-            string.Equals(item.Correo, clean, StringComparison.OrdinalIgnoreCase));
-        if (exactByEmail is not null)
-        {
-            return Task.FromResult<StudentDataDto?>(exactByEmail);
-        }
-
-        // 3. Búsqueda parcial por matrícula, correo, nombre o apellidos
         var tokens = normalizedQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var partialMatch = Seed.Values.FirstOrDefault(item =>
+        var partial = ExternalDirectory.FirstOrDefault(item =>
         {
-            if (item.Matricula.Contains(clean, StringComparison.OrdinalIgnoreCase)
-                || item.Correo.Contains(clean, StringComparison.OrdinalIgnoreCase))
+            if (item.Identificador.Contains(clean, StringComparison.OrdinalIgnoreCase)
+                || item.CorreoInstitucional.Contains(clean, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
 
-            var normalizedName = BookService.NormalizeSearchText(item.Nombre);
+            var normalizedName = BookService.NormalizeSearchText(item.NombreCompleto);
             if (normalizedName.Contains(normalizedQuery, StringComparison.Ordinal))
             {
                 return true;
@@ -84,6 +80,134 @@ public sealed class MockStudentDataProvider : IStudentDataProvider
             return tokens.Length > 1 && tokens.All(token => normalizedName.Contains(token, StringComparison.Ordinal));
         });
 
-        return Task.FromResult(partialMatch);
+        if (partial is not null)
+        {
+            return Task.FromResult<StudentDataDto?>(
+                BuildStudentDataDto(partial.Identificador, partial.NombreCompleto, partial.CorreoInstitucional));
+        }
+
+        // Si escriben una matrícula nueva con formato 1 letra + 8 dígitos (ej. I24050123)
+        var upper = clean.ToUpperInvariant();
+        if (StudentMatriculaRegex().IsMatch(upper))
+        {
+            return Task.FromResult<StudentDataDto?>(
+                BuildStudentDataDto(upper, $"Alumno TecNM ({upper})", $"{upper}@monclova.tecnm.mx"));
+        }
+
+        return Task.FromResult<StudentDataDto?>(null);
     }
+
+    public static StudentDataDto BuildStudentDataDto(
+        string identificador,
+        string nombreCompleto,
+        string correoInstitucional,
+        int prestamosActivos = 0,
+        DateTime? nowLocal = null)
+    {
+        var id = identificador.Trim();
+        var correo = correoInstitucional.Trim();
+        var isStudent = !string.IsNullOrEmpty(id)
+            && !string.IsNullOrEmpty(correo)
+            && correo.StartsWith(id, StringComparison.OrdinalIgnoreCase);
+
+        var tipo = isStudent ? "Alumno" : "Personal";
+        var turno = CalculateShift(nowLocal ?? DateTime.Now);
+
+        if (!isStudent)
+        {
+            return new StudentDataDto(
+                Matricula: id,
+                Nombre: nombreCompleto.Trim(),
+                Carrera: "N/A",
+                Semestre: "N/A",
+                Tipo: tipo,
+                Correo: correo,
+                Turno: turno,
+                PrestamosActivos: prestamosActivos,
+                AreaDepartamento: "N/A"
+            );
+        }
+
+        var carrera = CalculateCareerFromMatricula(id);
+        var semestre = CalculateSemesterFromMatricula(id, (nowLocal ?? DateTime.Now).Year);
+
+        return new StudentDataDto(
+            Matricula: id,
+            Nombre: nombreCompleto.Trim(),
+            Carrera: carrera,
+            Semestre: semestre,
+            Tipo: tipo,
+            Correo: correo,
+            Turno: turno,
+            PrestamosActivos: prestamosActivos,
+            AreaDepartamento: "N/A"
+        );
+    }
+
+    public static string CalculateCareerFromMatricula(string matricula)
+    {
+        if (string.IsNullOrWhiteSpace(matricula))
+        {
+            return "Ingeniería Mecatrónica";
+        }
+
+        return char.ToUpperInvariant(matricula.Trim()[0]) switch
+        {
+            'I' => "Ingeniería Informática",
+            'G' => "Ingeniería en Gestión Empresarial",
+            'N' => "Ingeniería Industrial",
+            'H' => "Ingeniería en Energías Renovables",
+            'E' => "Ingeniería Electrónica",
+            'M' => "Ingeniería Mecánica",
+            _ => "Ingeniería Mecatrónica"
+        };
+    }
+
+    public static string CalculateSemesterFromMatricula(string matricula, int currentYear)
+    {
+        var clean = matricula.Trim();
+        if (clean.Length < 3
+            || !int.TryParse(clean.AsSpan(1, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var twoDigitYear))
+        {
+            return "1er semestre";
+        }
+
+        var entryYear = 2000 + twoDigitYear;
+        var semester = (currentYear - entryYear) * 2 + 1;
+
+        if (semester > 12)
+        {
+            return "Egresado";
+        }
+
+        if (semester <= 1)
+        {
+            return "1er semestre";
+        }
+
+        return semester switch
+        {
+            2 => "2do semestre",
+            3 => "3er semestre",
+            4 => "4to semestre",
+            5 => "5to semestre",
+            6 => "6to semestre",
+            7 => "7mo semestre",
+            8 => "8vo semestre",
+            9 => "9no semestre",
+            10 => "10mo semestre",
+            11 => "11vo semestre",
+            12 => "12vo semestre",
+            _ => $"{semester} semestre"
+        };
+    }
+
+    public static string CalculateShift(DateTime localNow)
+    {
+        // 07:00 AM a 14:59 PM -> Matutino; 15:00 PM a 22:00 PM -> Vespertino
+        return localNow.Hour is >= 7 and <= 14 ? "Matutino" : "Vespertino";
+    }
+
+    [GeneratedRegex(@"^[A-Z]\d{8}$")]
+    private static partial Regex StudentMatriculaRegex();
 }

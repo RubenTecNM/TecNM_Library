@@ -152,14 +152,21 @@ const borrowerShift = ref('')
 const borrowerActiveLoans = ref(0)
 
 // Book & loan dates form state
-const bookFolio = ref('#4075')
-const bookTitle = ref('C++ Como Programar (9na Edición)')
-const bookIsbn = ref('978-607-481-890-1')
-const bookDewey = ref('005.133')
-const bookCutter = ref('D324e')
+const bookFolio = ref('')
+const bookTitle = ref('')
+const bookIsbn = ref('')
+const bookDewey = ref('')
+const bookCutter = ref('')
 const loanStartDate = ref(toIsoDate(new Date()))
 const loanEndDate = computed(() => addDaysIso(loanStartDate.value, 3))
 const generatedLoanFolio = ref(generateLoanFolio(1))
+
+// Universal available book search modal state
+const showBookSearchModal = ref(false)
+const bookSearchModalQuery = ref('')
+const bookSearchModalResults = ref<BookApiDto[]>([])
+const isSearchingBooksModal = ref(false)
+const bookSearchModalSearched = ref(false)
 
 // Receipt modal state
 const showReceiptModal = ref(false)
@@ -181,11 +188,39 @@ const matchedCatalogBook = computed<BookApiDto | undefined>(() => {
   )
 })
 
+function extractBookIsbn(book: BookApiDto): string {
+  const direct = book.isbn?.trim()
+  if (direct) {
+    const digits = direct.replace(/\D/g, '')
+    if (digits.length === 13) {
+      return `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5, 10)}-${digits.slice(10, 12)}-${digits.slice(12)}`
+    }
+    return direct
+  }
+  const noteMatch = book.note?.match(/ISBN[:\s]*([0-9-]+)/i)
+  return noteMatch?.[1] || 'Sin ISBN'
+}
+
+function applySelectedBook(book: BookApiDto) {
+  const cleanFolio = book.folio.trim().replace(/^#+/, '').trim()
+  bookFolio.value = `#${cleanFolio}`
+  bookTitle.value = book.title
+  bookIsbn.value = extractBookIsbn(book)
+  bookDewey.value = book.dewey
+  bookCutter.value = book.cutter
+}
+
 watch(matchedCatalogBook, (book) => {
   if (book) {
     bookTitle.value = book.title
+    bookIsbn.value = extractBookIsbn(book)
     bookDewey.value = book.dewey
     bookCutter.value = book.cutter
+  } else {
+    bookTitle.value = ''
+    bookIsbn.value = ''
+    bookDewey.value = ''
+    bookCutter.value = ''
   }
 })
 
@@ -265,30 +300,85 @@ async function searchBorrower(rawQuery?: string) {
   }
 }
 
-function autofillBookData() {
+async function openBookSearchModal() {
+  showBookSearchModal.value = true
+  bookSearchModalQuery.value = ''
+  await executeBookModalSearch()
+}
+
+async function executeBookModalSearch() {
+  isSearchingBooksModal.value = true
+  bookSearchModalSearched.value = true
+  try {
+    const results = await searchBooks({
+      search: bookSearchModalQuery.value.trim() || undefined,
+      status: 'disponible',
+    })
+    bookSearchModalResults.value = results.filter((b) => b.statusId === 1)
+  } catch {
+    const term = normalizeSearchText(bookSearchModalQuery.value)
+    bookSearchModalResults.value = inventoryCatalog.value.filter((b) => {
+      if (b.statusId !== 1) return false
+      if (!term) return true
+      return (
+        normalizeSearchText(b.title).includes(term) ||
+        normalizeSearchText(b.author ?? '').includes(term) ||
+        normalizeSearchText(b.dewey).includes(term) ||
+        normalizeSearchText(b.folio).includes(term) ||
+        normalizeSearchText(extractBookIsbn(b)).includes(term)
+      )
+    })
+  } finally {
+    isSearchingBooksModal.value = false
+  }
+}
+
+function selectBookFromModal(book: BookApiDto) {
+  applySelectedBook(book)
+  showBookSearchModal.value = false
+  notify(`Ejemplar seleccionado: "${book.title}" (Folio #${book.folio.replace(/^#+/, '')}).`, 'success')
+}
+
+async function autofillBookData() {
   const clean = bookFolio.value.trim().replace(/^#+/, '').trim()
   if (!clean) {
-    notify('Ingresa un folio de libro para buscar en el inventario.', 'warning')
+    await openBookSearchModal()
     return
   }
 
-  const found = matchedCatalogBook.value
-  if (found) {
-    bookTitle.value = found.title
-    bookDewey.value = found.dewey
-    bookCutter.value = found.cutter
-    if (found.statusId !== 1) {
-      notify(
-        `Ejemplar "${found.title}" encontrado, pero su estado actual es "${found.statusName}". Solo se prestan ejemplares disponibles.`,
-        'warning',
-      )
-    } else {
-      notify(`Ejemplar encontrado: "${found.title}" (Disponible en Estante ${found.shelfName}).`, 'info')
-    }
+  let found: BookApiDto | undefined
+  try {
+    const results = await searchBooks({ field: 'folio', search: clean, status: 'all' })
+    found = results.find(
+      (b) => b.folio.trim().replace(/^#+/, '').trim().toLowerCase() === clean.toLowerCase(),
+    )
+  } catch {
+    found = matchedCatalogBook.value
+  }
+
+  if (!found) {
+    bookTitle.value = ''
+    bookIsbn.value = ''
+    bookDewey.value = ''
+    bookCutter.value = ''
+    notify(`No se encontró ningún ejemplar con el folio #${clean} en el inventario.`, 'error')
     return
   }
 
-  notify(`No se encontró el folio #${clean} en el inventario cargado.`, 'warning')
+  if (found.statusId !== 1) {
+    bookTitle.value = ''
+    bookIsbn.value = ''
+    bookDewey.value = ''
+    bookCutter.value = ''
+    notify(
+      `El ejemplar "${found.title}" (Folio #${clean}) tiene estado "${found.statusName}" y no está disponible para préstamo.`,
+      'error',
+    )
+    return
+  }
+
+  applySelectedBook(found)
+  notify(`Ejemplar encontrado: "${found.title}" (Disponible en ${found.shelfName}).`, 'success')
 }
 
 function resetLoanForm() {
@@ -663,7 +753,10 @@ watch([activeTab, selectedCareer, pageSize], () => {
 })
 
 function handleEscapeKey(event: KeyboardEvent) {
-  if (event.key === 'Escape' && showReceiptModal.value) {
+  if (event.key !== 'Escape') return
+  if (showBookSearchModal.value) {
+    showBookSearchModal.value = false
+  } else if (showReceiptModal.value) {
     showReceiptModal.value = false
   }
 }
@@ -909,6 +1002,7 @@ onBeforeUnmount(() => {
                     <input
                       id="bookFolioInput"
                       v-model="bookFolio"
+                      autocomplete="off"
                       class="w-full !h-11 !min-h-0 !pl-3 !pr-20 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-white text-slate-800 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
                       placeholder="Ej. #4075"
                       required
@@ -931,8 +1025,10 @@ onBeforeUnmount(() => {
                   <input
                     id="bookTitleInput"
                     v-model="bookTitle"
-                    class="w-full !h-11 !min-h-0 !px-3.5 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:border-primary focus:outline-none"
-                    placeholder="Nombre del ejemplar"
+                    autocomplete="off"
+                    class="w-full !h-11 !min-h-0 !px-3.5 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 cursor-not-allowed focus:outline-none"
+                    placeholder="Se completa automáticamente al buscar"
+                    readonly
                     required
                     type="text"
                   />
@@ -944,8 +1040,10 @@ onBeforeUnmount(() => {
                   <input
                     id="bookIsbnInput"
                     v-model="bookIsbn"
-                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:border-primary focus:outline-none"
-                    placeholder="Ej. 978-607-481-890-1"
+                    autocomplete="off"
+                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 font-mono cursor-not-allowed focus:outline-none"
+                    placeholder="---"
+                    readonly
                     type="text"
                   />
                 </div>
@@ -960,8 +1058,10 @@ onBeforeUnmount(() => {
                   <input
                     id="bookDeweyInput"
                     v-model="bookDewey"
-                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:border-primary focus:outline-none"
-                    placeholder="Ej. 005.133"
+                    autocomplete="off"
+                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 font-mono cursor-not-allowed focus:outline-none"
+                    placeholder="---"
+                    readonly
                     type="text"
                   />
                 </div>
@@ -972,8 +1072,10 @@ onBeforeUnmount(() => {
                   <input
                     id="bookCutterInput"
                     v-model="bookCutter"
-                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-slate-50 text-slate-800 focus:border-primary focus:outline-none"
-                    placeholder="Ej. D324e"
+                    autocomplete="off"
+                    class="w-full !h-11 !min-h-0 !px-3 !py-0 text-body-md font-body-md !rounded-lg border border-slate-200 bg-slate-100 text-slate-700 font-mono cursor-not-allowed focus:outline-none"
+                    placeholder="---"
+                    readonly
                     type="text"
                   />
                 </div>
@@ -1352,6 +1454,115 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </main>
+
+    <!-- Modal Universal de Búsqueda de Libros Disponibles -->
+    <div
+      v-if="showBookSearchModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1c30]/60 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="bookSearchModalTitle"
+      @click.self="showBookSearchModal = false"
+    >
+      <div class="bg-surface-container-lowest rounded-2xl shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden border border-slate-200/80">
+        <div class="px-6 py-4 bg-primary text-on-primary flex items-center justify-between border-b border-[#1B396A]/40 shrink-0">
+          <div class="flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-tecnm-gold text-2xl font-semibold">menu_book</span>
+            <div>
+              <h3 id="bookSearchModalTitle" class="font-headline-sm !text-lg font-bold text-white tracking-tight">
+                Buscar Ejemplar Disponible
+              </h3>
+              <p class="text-[11px] text-white/75">
+                Selecciona un ejemplar en estado Disponible para asignarlo al préstamo
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="text-white/80 hover:text-white hover:bg-white/10 rounded-lg p-1.5 transition-colors flex items-center justify-center cursor-pointer"
+            aria-label="Cerrar buscador de libros"
+            @click="showBookSearchModal = false"
+          >
+            <span class="material-symbols-outlined text-xl">close</span>
+          </button>
+        </div>
+
+        <div class="p-6 flex flex-col gap-4 overflow-hidden flex-1">
+          <form class="flex flex-col sm:flex-row gap-2.5 shrink-0" @submit.prevent="executeBookModalSearch">
+            <div class="relative flex-1">
+              <span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[19px] text-slate-400 pointer-events-none">search</span>
+              <input
+                v-model="bookSearchModalQuery"
+                class="w-full !h-11 !min-h-0 !pl-10 !pr-3.5 !py-0 text-body-md font-body-md !rounded-lg border border-slate-300 bg-white text-slate-800 focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                placeholder="Buscar por título, autor, Dewey, ISBN o folio..."
+                type="text"
+                autofocus
+              />
+            </div>
+            <button
+              type="submit"
+              :disabled="isSearchingBooksModal"
+              class="h-11 px-5 rounded-lg bg-primary hover:bg-[#244B88] text-white font-label-md text-label-md font-semibold transition-colors flex items-center justify-center gap-2 shadow-xs shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <span class="material-symbols-outlined text-base">search</span>
+              <span>{{ isSearchingBooksModal ? 'Buscando...' : 'Buscar' }}</span>
+            </button>
+          </form>
+
+          <div class="overflow-y-auto flex-1 pr-1 flex flex-col gap-2.5">
+            <div v-if="isSearchingBooksModal" class="py-12 text-center text-sm text-slate-500">
+              Buscando ejemplares disponibles...
+            </div>
+            <div
+              v-else-if="bookSearchModalSearched && bookSearchModalResults.length === 0"
+              class="py-12 text-center bg-surface-container-low rounded-xl border border-slate-200/70 px-4"
+            >
+              <span class="material-symbols-outlined text-3xl text-slate-400 block mb-1">search_off</span>
+              <p class="text-sm font-semibold text-slate-700">No se encontraron ejemplares disponibles</p>
+              <p class="text-xs text-slate-500 mt-0.5">Prueba con otro título, autor, código Dewey, ISBN o folio.</p>
+            </div>
+            <button
+              v-for="book in bookSearchModalResults"
+              :key="book.id"
+              type="button"
+              class="w-full text-left p-4 rounded-xl bg-surface-container-low hover:bg-blue-50/70 border border-slate-200/80 hover:border-primary/40 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer group"
+              @click="selectBookFromModal(book)"
+            >
+              <div class="flex flex-col gap-1 min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-2.5 py-0.5 rounded-md bg-primary text-white font-mono text-xs font-bold">
+                    Folio #{{ book.folio.replace(/^#+/, '') }}
+                  </span>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
+                    Disponible
+                  </span>
+                  <span class="text-xs text-slate-500 font-medium">{{ book.shelfName }}</span>
+                </div>
+                <h4 class="font-headline-sm text-sm font-bold text-primary group-hover:text-[#1B396A] truncate">
+                  {{ book.title }}
+                </h4>
+                <p class="text-xs text-slate-600 truncate">
+                  {{ book.author || 'Autor institucional TecNM' }}
+                </p>
+              </div>
+              <div class="flex items-center gap-3 shrink-0 text-xs text-slate-600 font-mono">
+                <div class="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200/80 text-center">
+                  <span class="block text-[10px] uppercase text-slate-400 font-sans font-semibold">Dewey</span>
+                  <span class="font-bold text-slate-800">{{ book.dewey }}</span>
+                </div>
+                <div class="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200/80 text-center">
+                  <span class="block text-[10px] uppercase text-slate-400 font-sans font-semibold">Cutter</span>
+                  <span class="font-bold text-slate-800">{{ book.cutter }}</span>
+                </div>
+                <span class="material-symbols-outlined text-primary/70 group-hover:text-primary text-xl">
+                  arrow_forward_ios
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Modal: Comprobante de Préstamo -->
     <div
