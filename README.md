@@ -22,10 +22,10 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 | Módulo | Funcionalidades Clave |
 | :--- | :--- |
 | **📊 Dashboard General** | Indicadores en tiempo real desde PostgreSQL (`Hoy`, `Semanal`, `Mensual`, `Ciclo`): Total de Acervo, Visitas del periodo, Préstamos Activos, Tasa de Devolución, Afluencia Semanal por Turno, Demanda por Carrera (`Major`), Top 5 Libros más solicitados, Distribución por Género y exportación a CSV. |
-| **📖 Inventario y Acervo** | Catálogo real de ejemplares con búsqueda reactiva en tiempo real (multi-término e insensible a mayúsculas y acentos en español) por título, autor, clasificación Dewey, Cutter, folio, estante y tema; ficha técnica detallada, alta de ejemplares y métricas globales del acervo. |
+| **📖 Inventario y Acervo** | Catálogo real de ejemplares con búsqueda reactiva en tiempo real (multi-término e insensible a mayúsculas y acentos en español) por título, autor, clasificación Dewey, Cutter, folio, estante y tema; ficha técnica detallada, alta de ejemplares y métricas globales del acervo. Un ejemplar en proceso de baja puede reactivarse a **Disponible** o **En reparación**; ni los disponibles ni los dados de baja pueden pasar a **En catálogo** (estatus reservado a ejemplares recién llegados). |
 | **🔄 Circulación y Préstamos** | Registro de préstamos y devoluciones con fechas de inicio/vencimiento (`DATE`), alertas de estatus (*En Tiempo*, *Vence Hoy*, *Vencido*, *Devuelto*) y datos del prestatario enriquecidos desde `TecNM_LoginControl` (solo se guarda `external_user_id`). |
 | **🪪 Registro de Asistencias** | Control diario de entradas independiente del módulo de préstamos: fecha bloqueada al día actual con sello de hora local de Monclova desde el servidor, catálogo normalizado de 7 carreras (`Major`) que se deshabilita automáticamente para *Docente*, *Administrativo* y *Otro*, filtros por rango, paginación, anulación con borrado lógico y exportación CSV. |
-| **🛡️ Gobernanza, Auditoría y Seguridad** | Base de datos en **3FN**, borrado lógico (`idStatus BIT(1)`), **autorización por rol denegar-por-defecto** (`Admin`, `Bibliotecario`, `Lector` vía `user_access` + `TecNM_LoginControl`), historial de auditoría en las **13 tablas** con captura del actor real de sesión (`AuditActorMiddleware` + `GET /api/audit`), reportes CSV para Admin (`/api/reports/*`) y **HTTPS (TLS 1.2/1.3)** en Nginx. |
+| **🛡️ Gobernanza, Auditoría y Seguridad** | Base de datos en **3FN**, borrado lógico (`idStatus BIT(1)`), **autorización por rol denegar-por-defecto** (`401` sin sesión / `403` rol insuficiente; `Admin` gobierno, `Bibliotecario` operación, `Lector` consulta vía `user_access` + `TecNM_LoginControl`), historial de auditoría en las **13 tablas** con captura del actor real de la sesión (`AuditActorMiddleware` + interceptor transaccional + `GET /api/audit`): se muestra **nombre** (desde LoginControl por el correo resuelto), **correo** y **rol** de la persona que hizo cada movimiento —sin correos fijos—; el respaldo por `user_access` solo aplica a movimientos históricos sin actor. Los reportes CSV (`/api/reports/*`, solo Admin) permanecen en backend; el cuadro ya no está en la UI. **HTTPS (TLS 1.2/1.3)** en Nginx. |
 | **💾 Copias de Seguridad** | Módulo exclusivo de `Admin` (`[Authorize(Roles = "Admin")]`): respaldo manual completo con `pg_dump` comprimido (`.sql.gz`), 3 KPIs con auto-refresco silencioso, descarga, eliminación y restauración atómica (`psql --single-transaction`) en volumen Docker `backups_data`. Ver **[docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md)**. |
 
 ---
@@ -83,47 +83,87 @@ erDiagram
     LOGINCONTROL ||..o{ user_access : "autoriza_correo"
     LOGINCONTROL ||..o{ Loan : "solicita"
     LOGINCONTROL ||..o{ Visit : "registra_bibliotecario"
+    LOGINCONTROL ||..o{ AuditLog : "ejecuta_accion"
+
+    BookStatus {
+        int id PK
+        varchar name
+        bit idstatus
+    }
+
+    Shelf {
+        int id PK
+        varchar name
+        int estante_number
+        int column_number
+        int level_number
+        bit idstatus
+    }
+
+    Author {
+        int id PK
+        varchar name
+        varchar lastname
+        bit idstatus
+    }
+
+    Topic {
+        int id PK
+        varchar name
+        bit idstatus
+    }
 
     Book {
         int id PK
         varchar title
+        text note
         varchar author
         varchar folio UK
+        varchar isbn
         varchar dewey
         varchar cutter
         int status_id FK
         int shelf_id FK
-        bit idStatus
+        bit idstatus
+    }
+
+    Role {
+        int id PK
+        varchar name UK
+        varchar description
+        bit idstatus
     }
 
     user_access {
         int id PK
         varchar email UK
         int role_id FK
-        bit idStatus
+        bit idstatus
     }
 
     Loan {
         int id PK
+        varchar loan_folio UK
         int book_id FK
         uuid external_user_id
-        date startDate
-        date dueDate
-        date returnDate
+        date startdate
+        date duedate
+        date returndate
         varchar responsible
-        bit idStatus
+        bit idstatus
     }
 
     Major {
         int id PK
         varchar name UK
-        bit idStatus
+        bit idstatus
     }
 
     Service {
         int id PK
         varchar name UK
-        bit idStatus
+        varchar description
+        bit idstatus
     }
 
     Visit {
@@ -134,10 +174,25 @@ erDiagram
         int major_id FK
         uuid librarian_external_id
         int service_id FK
-        timestamp entryDate
+        timestamp entrydate
         varchar shift
         text notes
-        bit idStatus
+        bit idstatus
+    }
+
+    AuditLog {
+        bigint id PK
+        varchar table_name
+        int record_id
+        varchar operation
+        int institutional_user_id
+        varchar actor_id
+        varchar actor_name
+        varchar actor_email
+        varchar db_user
+        timestamp operation_date
+        jsonb old_data
+        jsonb new_data
     }
 ```
 
@@ -145,7 +200,7 @@ erDiagram
 
 ## 🔌 Endpoints RESTful Principales
 
-> Consulta la especificación completa de los **30 endpoints** (parámetros, payloads JSON, códigos HTTP y ejemplos PowerShell) en **[docs/API_Reference.md](docs/API_Reference.md)**.
+> Consulta la especificación completa de los endpoints (45 acciones HTTP en controladores, más `GET /api/health`; parámetros, payloads JSON, códigos HTTP y ejemplos PowerShell) en **[docs/API_Reference.md](docs/API_Reference.md)**.
 
 | Módulo | Método | Ruta | Descripción |
 | :--- | :---: | :--- | :--- |
@@ -174,7 +229,7 @@ erDiagram
 
 ```bash
 git clone <URL-del-repositorio>
-cd TecNM_Library
+cd <carpeta-del-repo>
 ```
 
 ### 2. Configurar variables de entorno (`.env`)
@@ -185,17 +240,24 @@ Crea tu archivo `.env` en la raíz a partir de la plantilla `.env.example` (el a
 Copy-Item .env.example .env
 ```
 
-Edita `.env` con tus credenciales locales de PostgreSQL:
+Edita `.env` con tus credenciales locales de PostgreSQL y la integración con LoginControl (mismos nombres que `.env.example`):
 
 ```env
 COMPOSE_PROJECT_NAME=tecnm-library
-POSTGRES_DB=tecnm_library
-POSTGRES_USER=tecnm_user
-POSTGRES_PASSWORD=TuPasswordSeguro2026!
 TECNM_FRONTEND_PORT=6050
 TECNM_BACKEND_PORT=6060
+POSTGRES_DB=tecnm_library
+POSTGRES_USER=tecnm_admin
+POSTGRES_PASSWORD=DefineUnaContrasenaSegura
+ASPNETCORE_ENVIRONMENT=Development
 CORS_ALLOWED_ORIGINS=http://localhost:6050,http://127.0.0.1:6050
+MODULE_ACCESS_MODULE_ID=00000000-0000-0000-0000-000000000000
+MODULE_ACCESS_API_KEY=
+MODULE_ACCESS_EXCHANGE_URL=https://host.docker.internal:5173/api/modules/exchange
+MODULE_ACCESS_AUTHORIZE_URL=https://localhost:5173/api/modules/authorize
 ```
+
+> `MODULE_ACCESS_API_KEY` es la clave hexadecimal de 64 caracteres emitida por LoginControl; nunca la subas al repositorio. En volúmenes ya inicializados, los cambios en `database.sql` no se aplican solos: para auditoría en todas las tablas ejecuta una sola vez `database/scripts/apply-audit-history.sql` (ver [docs/setup.md](docs/setup.md)).
 
 ### 3. Levantar el stack con Docker Compose
 
@@ -233,7 +295,7 @@ docker compose logs -f backend
 ```text
 TecNM_Library/
 ├── backend/                        # API RESTful en C# (.NET 10 + EF Core 10)
-│   ├── Core/Identity/              # SessionBearerAuth, AuditActorMiddleware e Interceptor
+│   ├── Core/Identity/              # SessionBearerAuth, AuditActorMiddleware e interceptor transaccional
 │   ├── Data/
 │   │   └── TecNMDbContext.cs       # Mapeo EF Core, filtros soft-delete y BitArray
 │   ├── Features/
@@ -256,11 +318,12 @@ TecNM_Library/
 │       │   ├── attendance/         # Registro de Asistencias + attendanceApi.ts
 │       │   ├── circulation/        # Préstamos y devoluciones
 │       │   ├── dashboard/          # Dashboard General + dashboardApi.ts
-│       │   └── inventory/          # Catálogo, búsqueda en vivo + inventoryApi.ts
+│       │   ├── home/               # Portada pública
+│       │   └── inventory/          # Catálogo, búsqueda en vivo + inventoryApi.ts (specs/)
 │       └── shared/                 # Cliente Axios (http.ts), useAuth.ts, estilos y componentes
 ├── docker/                         # Configuración Nginx (HTTPS TLS 1.2/1.3) y réplica
 │   └── nginx/
-├── specs/                          # Especificaciones técnicas (authorization.spec.md, audit.spec.md)
+├── specs/                          # Especificaciones técnicas (authorization, audit, docker, health, template)
 ├── docs/                           # Documentación técnica, gobernanza TI y bitácora
 │   ├── 1.1_Modelo_BPM_Valor_Negocio.md     # Modelo BPMN, roles, cuellos de botella y valor de negocio
 │   ├── 1.2_Catalogo_Servicios_SLA.md       # Ficha de servicio, SLAs (Uptime 99%, RPO, RTO) y dependencias
@@ -282,10 +345,10 @@ TecNM_Library/
 
 | Criterio | Documento | Alcance |
 | :---: | :--- | :--- |
-| **1.1** | [1.1_Modelo_BPM_Valor_Negocio.md](docs/1.1_Modelo_BPM_Valor_Negocio.md) | Flujos BPMN por rol, cuellos de botella y valor agregado al campus. |
-| **1.2** | [1.2_Catalogo_Servicios_SLA.md](docs/1.2_Catalogo_Servicios_SLA.md) | Ficha de servicio institucional, Uptime 99%, RPO/RTO y dependencias críticas (`TecNM_LoginControl`). |
-| **1.3** | [1.3_Gobernanza_Riesgos_Incidentes.md](docs/1.3_Gobernanza_Riesgos_Incidentes.md) | Matriz de riesgos, categorización de incidentes P1–P4 y procedimiento de soporte. |
-| **1.4** | [1.4_Gestion_Cambio_Liberacion.md](docs/1.4_Gestion_Cambio_Liberacion.md) | Plan de liberación sin interrupción operativa, *smoke tests*, rollback e índice de `/docs`. |
+| **1.1 Modelo BPM y valor de negocio** | [1.1_Modelo_BPM_Valor_Negocio.md](docs/1.1_Modelo_BPM_Valor_Negocio.md) | Modela el proceso en BPMN con rigor; identifica claramente roles, cuellos de botella y la justificación del valor agregado que el módulo genera al campus. |
+| **1.2 Catálogo de Servicios y Acuerdos SLA** | [1.2_Catalogo_Servicios_SLA.md](docs/1.2_Catalogo_Servicios_SLA.md) | Ficha de servicio completa en el catálogo institucional; define SLAs realistas (Uptime 99%, RPO, RTO) y dependencias críticas, como el login central. |
+| **1.3 Gobernanza, Riesgo y Gestión de incidentes** | [1.3_Gobernanza_Riesgos_Incidentes.md](docs/1.3_Gobernanza_Riesgos_Incidentes.md) | Matriz de riesgos documentada; categorización formal de incidentes y procedimiento estandarizado para atención de fallas y soporte al usuario final. |
+| **1.4 Gestión del cambio y carpeta `/docs`** | [1.4_Gestion_Cambio_Liberacion.md](docs/1.4_Gestion_Cambio_Liberacion.md) | Plan de liberación sin interrupción operativa; documentación completa en `/docs`. |
 | **Backups** | [COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md) | Respaldos `.sql.gz`, volumen `backups_data` y restauración atómica en PostgreSQL. |
 
 ---
