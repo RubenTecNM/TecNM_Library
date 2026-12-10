@@ -7,6 +7,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT_SECONDS:-180}"
+WITH_REPLICATION=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --with-replication) WITH_REPLICATION=1; shift ;;
+    *) echo "ERROR: argumento no reconocido: $1 (usa --with-replication)" >&2; exit 1 ;;
+  esac
+done
 
 step() { printf '\n==> %s\n' "$*"; }
 env_value() { awk -F= -v k="$1" '$1==k { sub(/^[^=]*=/, ""); print; exit }' .env 2>/dev/null || true; }
@@ -66,6 +73,24 @@ until curl -kfsS "https://localhost:${FRONTEND_PORT}/api/health" >/dev/null 2>&1
   fi
   sleep 3
 done
+
+if [ "$WITH_REPLICATION" -eq 1 ]; then
+  step "Levantando réplica maestro-esclavo (stack separado)"
+  docker compose --env-file .env -f docker/docker-compose.replication.yml up -d
+  replica_ready=0
+  for _ in $(seq 1 60); do
+    if [ "$(docker compose --env-file .env -f docker/docker-compose.replication.yml exec -T db_replica psql -U "$DB_USER" -d "$DB_NAME" -Atc 'SELECT pg_is_in_recovery();' 2>/dev/null || true)" = "t" ]; then
+      replica_ready=1; break
+    fi
+    sleep 3
+  done
+  if [ "$replica_ready" -ne 1 ]; then
+    echo "ERROR: la réplica no llegó a standby. Revisa: docker compose -f docker/docker-compose.replication.yml logs db_replica" >&2
+    exit 1
+  fi
+  STREAMING="$(docker compose --env-file .env -f docker/docker-compose.replication.yml exec -T db_master psql -U "$DB_USER" -d "$DB_NAME" -Atc "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming';")"
+  printf 'Réplica en standby; conexiones streaming en maestro: %s\n' "$STREAMING"
+fi
 
 printf '\nInstalación completa.\n'
 printf 'Frontend:  https://localhost:%s\n' "$FRONTEND_PORT"
