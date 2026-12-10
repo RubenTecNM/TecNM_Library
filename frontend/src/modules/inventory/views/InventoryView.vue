@@ -1001,12 +1001,9 @@ function openCambiarEstadoModal() {
       'Este ejemplar tiene un préstamo activo. Para liberarlo o cambiar su estado, primero registra su devolución en Circulación y Préstamos.'
     return
   }
-  if (activeBook.value.status === 'baja') {
-    feedbackMessage.value =
-      'Este ejemplar ya fue dado de baja por dictamen. Su estatus es definitivo.'
-    return
-  }
-  directStatusSelection.value = activeBook.value.status
+  // Un ejemplar en proceso de baja puede reactivarse: por defecto se propone Disponible.
+  directStatusSelection.value =
+    activeBook.value.status === 'baja' ? 'disponible' : activeBook.value.status
   showCambiarEstadoModal.value = true
 }
 
@@ -1023,14 +1020,19 @@ async function applyDirectStatusChange() {
       'Este ejemplar se encuentra en un préstamo activo. Primero registra su devolución en Circulación y Préstamos.'
     return
   }
-  if (activeBook.value.status === 'baja') {
-    statusError.value =
-      'Este ejemplar ya fue dado de baja por dictamen. Su estatus es definitivo.'
-    return
-  }
   if (directStatusSelection.value === 'prestado') {
     statusError.value =
       'No se puede pasar a "Prestado" manualmente desde Inventario. Registra el préstamo a un solicitante en Circulación y Préstamos.'
+    return
+  }
+  if (activeBook.value.status === 'disponible' && directStatusSelection.value === 'catalogo') {
+    statusError.value =
+      'Un ejemplar disponible no puede pasar a "En catálogo". Ese estatus es para ejemplares recién llegados.'
+    return
+  }
+  if (activeBook.value.status === 'baja' && directStatusSelection.value === 'catalogo') {
+    statusError.value =
+      'Un ejemplar en proceso de baja solo puede reactivarse a Disponible o En reparación.'
     return
   }
   if (directStatusSelection.value === 'baja') {
@@ -1309,42 +1311,20 @@ function onCutterInput(event: Event) {
   newBookError.value = ''
 }
 
-async function resolveTopicId(topicName: string): Promise<number> {
+async function resolveTopicId(topicName: string): Promise<number | null> {
   if (apiTopicCatalog.value.length === 0) {
     try {
       apiTopicCatalog.value = await getTopics()
     } catch {
-      // Mantiene fallback si el backend no responde
+      // Mantiene el catálogo actual si el backend no responde
     }
   }
   const normalizedTarget = normalizeOfflineText(topicName)
-  let match = apiTopicCatalog.value.find(
+  if (!normalizedTarget) return null
+  const match = apiTopicCatalog.value.find(
     (t) => normalizeOfflineText(t.name) === normalizedTarget,
   )
-  if (match) return match.id
-
-  if (topicName.trim()) {
-    try {
-      const created = await createTopic(topicName.trim())
-      if (created?.id) {
-        apiTopicCatalog.value = [...apiTopicCatalog.value, created]
-        void fetchTopics()
-        return created.id
-      }
-    } catch {
-      try {
-        apiTopicCatalog.value = await getTopics()
-        match = apiTopicCatalog.value.find(
-          (t) => normalizeOfflineText(t.name) === normalizedTarget,
-        )
-        if (match) return match.id
-      } catch {
-        // Mantiene fallback
-      }
-    }
-  }
-
-  return apiTopicCatalog.value[0]?.id ?? 1
+  return match?.id ?? null
 }
 
 async function saveNewBook(keepOpen = false) {
@@ -1361,9 +1341,9 @@ async function saveNewBook(keepOpen = false) {
     return
   }
 
-  const estanteStr = newBookForm.value.estantePart.trim()
-  const columnaStr = newBookForm.value.columnaPart.trim()
-  const nivelStr = newBookForm.value.nivelPart.trim()
+  const estanteStr = String(newBookForm.value.estantePart ?? '').trim()
+  const columnaStr = String(newBookForm.value.columnaPart ?? '').trim()
+  const nivelStr = String(newBookForm.value.nivelPart ?? '').trim()
   if (!estanteStr || !columnaStr || !nivelStr) {
     newBookError.value = 'La posición seleccionada no existe'
     return
@@ -1383,6 +1363,18 @@ async function saveNewBook(keepOpen = false) {
     return
   }
 
+  const selectedTopic = newBookForm.value.topic.trim()
+  if (!selectedTopic) {
+    newBookError.value = 'El tema es obligatorio. Selecciona uno del catálogo.'
+    return
+  }
+
+  const topicId = await resolveTopicId(selectedTopic)
+  if (topicId === null) {
+    newBookError.value = `El tema "${selectedTopic}" no existe en el catálogo. Selecciona uno de la lista.`
+    return
+  }
+
   isSubmitting.value = true
   searchError.value = ''
   try {
@@ -1396,8 +1388,7 @@ async function saveNewBook(keepOpen = false) {
       folio = computeNextLocalConsecutiveFolio()
     }
 
-    const selectedTopic = newBookForm.value.topic.trim() || availableTopics.value[0] || 'Ingeniería de Software'
-    const parsedTopics = selectedTopic ? [selectedTopic] : []
+    const parsedTopics = [selectedTopic]
     const isbnFormatted = formatIsbn13(isbnDigits)
     const rawNote = newBookForm.value.note.trim()
     const note =
@@ -1411,7 +1402,6 @@ async function saveNewBook(keepOpen = false) {
     const columnNumber = Number.parseInt(columnaStr, 10)
     const levelNumber = Number.parseInt(nivelStr, 10)
     const initialStatus: 'Disponible' | 'En Catálogo' = status === 'catalogo' ? 'En Catálogo' : 'Disponible'
-    const topicId = await resolveTopicId(selectedTopic)
 
     let createdId = Math.max(0, ...books.value.map((b) => b.id)) + 1
     let createdShelfId = 1
@@ -2335,22 +2325,20 @@ onBeforeUnmount(() => {
                   v-else-if="activeBook.status === 'baja'"
                   class="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[#DC2626] text-[11.5px] font-semibold flex items-start gap-2"
                 >
-                  <span class="material-symbols-outlined text-base text-[#DC2626] shrink-0 mt-0.5">block</span>
+                  <span class="material-symbols-outlined text-base text-[#DC2626] shrink-0 mt-0.5">autorenew</span>
                   <span>
-                    Ejemplar <strong>dado de baja por dictamen</strong>. Su estatus es definitivo y no puede volver a cambiar de estado ni prestarse (solo puedes consultar o corregir sus datos bibliográficos).
+                    Ejemplar <strong>en proceso de baja por dictamen</strong>. Si el dictamen se revoca, puedes reactivarlo con <strong>Cambiar Estado</strong> a Disponible o En reparación.
                   </span>
                 </div>
                 <div class="inv-grid-3">
                   <button
                     type="button"
                     class="h-11 px-4 bg-primary hover:bg-[#184580] text-white font-label-sm text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-md hover:shadow-lg active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                    :disabled="isSubmitting || activeBook.status === 'prestado' || activeBook.status === 'baja'"
+                    :disabled="isSubmitting || activeBook.status === 'prestado'"
                     :title="
                       activeBook.status === 'prestado'
                         ? 'Para cambiar el estado, primero devuelve el ejemplar en Circulación y Préstamos'
-                        : activeBook.status === 'baja'
-                          ? 'Un ejemplar dado de baja tiene estatus definitivo'
-                          : 'Cambiar Estado'
+                        : 'Cambiar Estado'
                     "
                     @click="openCambiarEstadoModal"
                   >
@@ -2539,10 +2527,10 @@ onBeforeUnmount(() => {
                   <select
                     id="editStatus"
                     v-model="editForm.status"
-                    :disabled="activeBook?.status === 'prestado' || activeBook?.status === 'baja'"
+                    :disabled="activeBook?.status === 'prestado'"
                     :class="[
                       'inventory-select w-full !h-10 !min-h-0 !px-3 !py-0 !rounded-lg border font-semibold !text-xs',
-                      activeBook?.status === 'prestado' || activeBook?.status === 'baja'
+                      activeBook?.status === 'prestado'
                         ? 'bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed'
                         : 'bg-white text-slate-800 border-slate-300 focus:ring-2 focus:ring-primary focus:border-primary cursor-pointer',
                     ]"
@@ -2553,9 +2541,9 @@ onBeforeUnmount(() => {
                     </option>
                     <option value="reparacion">En reparación</option>
                     <option v-if="activeBook?.status === 'baja'" value="baja">
-                      En proceso de baja (Dictamen definitivo)
+                      En proceso de baja
                     </option>
-                    <option value="catalogo">En catálogo</option>
+                    <option v-if="activeBook?.status !== 'disponible' && activeBook?.status !== 'baja'" value="catalogo">En catálogo</option>
                   </select>
                 </div>
               </div>
@@ -2734,7 +2722,7 @@ onBeforeUnmount(() => {
                   >
                     <option value="disponible">🟢 Disponible (Para consulta y préstamo)</option>
                     <option value="reparacion">🟡 En reparación (Taller de encuadernación)</option>
-                    <option value="catalogo">🟣 En catálogo (Revisión técnica)</option>
+                    <option v-if="activeBook.status !== 'disponible' && activeBook.status !== 'baja'" value="catalogo">🟣 En catálogo (Revisión técnica)</option>
                   </select>
                   <div class="absolute inset-y-0 right-3 flex items-center pointer-events-none text-primary">
                     <span class="material-symbols-outlined text-lg">arrow_drop_down</span>
@@ -2752,7 +2740,7 @@ onBeforeUnmount(() => {
 
               <p class="!text-slate-500 text-[11px] leading-relaxed bg-blue-50/70 p-3 rounded-xl border border-blue-100 flex items-start gap-2">
                 <span class="material-symbols-outlined text-base text-primary shrink-0">info</span>
-                <span>Los préstamos se gestionan en Circulación y Préstamos, y las bajas definitivas mediante el botón "Dar de Baja".</span>
+                <span>Los préstamos se gestionan en Circulación y Préstamos, y las bajas mediante el botón "Dar de Baja". Un ejemplar en proceso de baja puede reactivarse aquí a Disponible o En reparación.</span>
               </p>
 
               <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">

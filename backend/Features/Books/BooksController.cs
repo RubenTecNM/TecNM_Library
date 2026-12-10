@@ -7,6 +7,7 @@ namespace TecNM.Api.Features.Books;
 [Route("api/[controller]")]
 public sealed class BooksController(IBookService bookService) : ControllerBase
 {
+    [Authorize(Roles = "Bibliotecario,Lector")]
     [HttpGet]
     public async Task<ActionResult<IEnumerable<BookDto>>> GetBooks(
         [FromQuery] string? search = null,
@@ -18,6 +19,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(books);
     }
 
+    [Authorize(Roles = "Bibliotecario")]
     [HttpGet("next-folio")]
     public async Task<ActionResult<NextFolioDto>> GetNextFolio()
     {
@@ -25,6 +27,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(dto);
     }
 
+    [Authorize(Roles = "Bibliotecario,Lector")]
     [HttpGet("{id:int}")]
     public async Task<ActionResult<BookDto>> GetBook(int id)
     {
@@ -37,6 +40,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(dto);
     }
 
+    [Authorize(Roles = "Bibliotecario,Lector")]
     [HttpGet("metrics")]
     public async Task<ActionResult<BookMetricsDto>> GetMetrics()
     {
@@ -44,6 +48,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(metrics);
     }
 
+    [Authorize(Roles = "Bibliotecario")]
     [HttpPost]
     public async Task<ActionResult<BookDto>> CreateBook([FromBody] CreateBookRequest req)
     {
@@ -58,6 +63,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return CreatedAtAction(nameof(GetBook), new { id = book!.Id }, book);
     }
 
+    [Authorize(Roles = "Bibliotecario")]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<BookDto>> UpdateBook(int id, [FromBody] UpdateBookRequest req)
     {
@@ -77,6 +83,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(book);
     }
 
+    [Authorize(Roles = "Bibliotecario")]
     [HttpPut("{id:int}/status")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateBookStatusRequest req)
     {
@@ -96,6 +103,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(new { message = "Estado actualizado correctamente.", bookId = id, statusId = req.StatusId });
     }
 
+    [Authorize(Roles = "Bibliotecario")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> SoftDelete(int id)
     {
@@ -108,6 +116,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(new { message = "Ejemplar eliminado lógicamente (soft delete)." });
     }
 
+    [Authorize(Roles = "Bibliotecario,Lector")]
     [HttpGet("shelves")]
     public async Task<ActionResult<IEnumerable<ShelfDto>>> GetShelves()
     {
@@ -115,6 +124,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(shelves);
     }
 
+    [Authorize(Roles = "Bibliotecario,Lector")]
     [HttpGet("shelves/racks")]
     public async Task<ActionResult<IEnumerable<ShelfRackDto>>> GetShelfRacks()
     {
@@ -122,6 +132,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(racks);
     }
 
+    [Authorize(Roles = "Bibliotecario")]
     [HttpPost("shelves")]
     public async Task<ActionResult<ShelfRackDto>> CreateShelf([FromBody] CreateShelfRequest req)
     {
@@ -136,6 +147,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(rack);
     }
 
+    [Authorize(Roles = "Bibliotecario")]
     [HttpPut("shelves/{rackNumber:int}")]
     public async Task<ActionResult<ShelfRackDto>> UpdateShelf(int rackNumber, [FromBody] UpdateShelfRequest req)
     {
@@ -153,6 +165,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(rack);
     }
 
+    [Authorize(Roles = "Bibliotecario")]
     [HttpDelete("shelves/{rackNumber:int}")]
     public async Task<IActionResult> DeleteShelf(int rackNumber)
     {
@@ -168,6 +181,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(new { message = $"Estante {rackNumber} eliminado correctamente." });
     }
 
+    [Authorize(Roles = "Bibliotecario,Lector")]
     [HttpGet("topics")]
     public async Task<ActionResult<IEnumerable<TopicDto>>> GetTopics()
     {
@@ -175,6 +189,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(topics);
     }
 
+    [Authorize(Roles = "Bibliotecario")]
     [HttpPost("topics")]
     public async Task<ActionResult<TopicDto>> CreateTopic([FromBody] CreateTopicRequest req)
     {
@@ -189,6 +204,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
         return Ok(topic);
     }
 
+    [Authorize(Roles = "Bibliotecario,Lector")]
     [HttpGet("statuses")]
     public async Task<ActionResult<IEnumerable<BookStatusDto>>> GetStatuses()
     {

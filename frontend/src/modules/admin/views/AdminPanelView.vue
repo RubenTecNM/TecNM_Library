@@ -77,32 +77,134 @@ const roleCards: { key: AdminUserRole; label: string; icon: string }[] = [
   { key: 'Admin', label: 'Admin', icon: 'admin_panel_settings' },
 ]
 
-const reportItems = [
-  {
-    key: 'asistencia',
-    title: 'Asistencia Mensual',
-    description: 'Total de visitas y afluencia por carrera.',
-    docLabel: 'Asistencias y Afluencia Mensual',
-  },
-  {
-    key: 'vencidos',
-    title: 'Préstamos Vencidos',
-    description: 'Libros no devueltos a tiempo y usuarios con adeudo.',
-    docLabel: 'Circulación y Préstamos Vencidos',
-  },
-  {
-    key: 'bajas',
-    title: 'Bajas y Reparaciones',
-    description: 'Historial de libros descartados o enviados a taller.',
-    docLabel: 'Bajas Patrimoniales',
-  },
-  {
-    key: 'padron',
-    title: 'Padrón de Usuarios',
-    description: 'Lista completa de cuentas, roles y accesos.',
-    docLabel: 'Padrón General',
-  },
+interface AuditChange {
+  field: string
+  oldValue: string | null
+  newValue: string | null
+}
+
+interface AuditEntry {
+  id: number
+  operationDate: string
+  tableName: string
+  tableLabel: string
+  operation: string
+  operationLabel: string
+  recordId: number | null
+  actorId: string | null
+  actorName: string | null
+  actorEmail: string | null
+  actorRole: string | null
+  institutionalUserId: number
+  summary: string
+  changes: AuditChange[]
+}
+
+interface AuditListResponse {
+  items: AuditEntry[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+function toLocalIsoDate(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function auditDefaultRange(): { from: string; to: string } {
+  const today = new Date()
+  const from = new Date(today)
+  from.setDate(today.getDate() - 29)
+  return { from: toLocalIsoDate(from), to: toLocalIsoDate(today) }
+}
+
+const auditEntries = ref<AuditEntry[]>([])
+const auditLoading = ref(false)
+const auditTotal = ref(0)
+const auditPage = ref(1)
+const auditPageSize = ref(10)
+const expandedAuditId = ref<number | null>(null)
+const auditFilters = reactive({
+  from: auditDefaultRange().from,
+  to: auditDefaultRange().to,
+  table: '',
+  operation: '',
+  actor: '',
+})
+
+const auditTableOptions = [
+  { value: '', label: 'Todas las tablas' },
+  { value: 'book', label: 'Libros' },
+  { value: 'loan', label: 'Préstamos' },
+  { value: 'visit', label: 'Visitas' },
+  { value: 'user_access', label: 'Accesos' },
+  { value: 'bookstatus', label: 'Estados de libro' },
+  { value: 'shelf', label: 'Estantes' },
+  { value: 'topic', label: 'Temas' },
+  { value: 'author', label: 'Autores' },
+  { value: 'major', label: 'Carreras' },
+  { value: 'service', label: 'Servicios' },
+  { value: 'role', label: 'Roles' },
+  { value: 'book_author', label: 'Libro-Autor' },
+  { value: 'book_topic', label: 'Libro-Tema' },
 ]
+
+const auditOperationOptions = [
+  { value: '', label: 'Todos los movimientos' },
+  { value: 'INSERT', label: 'Altas' },
+  { value: 'UPDATE', label: 'Ediciones y bajas' },
+  { value: 'DELETE', label: 'Eliminaciones' },
+]
+
+async function loadAudit() {
+  auditLoading.value = true
+  try {
+    const params: Record<string, string | number> = {
+      page: auditPage.value,
+      pageSize: auditPageSize.value,
+    }
+    if (auditFilters.from) params.from = auditFilters.from
+    if (auditFilters.to) params.to = auditFilters.to
+    if (auditFilters.table) params.table = auditFilters.table
+    if (auditFilters.operation) params.operation = auditFilters.operation
+    if (auditFilters.actor.trim()) params.actor = auditFilters.actor.trim()
+
+    const { data } = await http.get<AuditListResponse>('/audit', { params })
+    auditEntries.value = data.items
+    auditTotal.value = data.total
+  } catch {
+    triggerToast('No se pudo cargar', 'No fue posible consultar el historial de auditoría.', 'error')
+  } finally {
+    auditLoading.value = false
+  }
+}
+
+function applyAuditFilters() {
+  auditPage.value = 1
+  expandedAuditId.value = null
+  void loadAudit()
+}
+
+function toggleAuditDetail(id: number) {
+  expandedAuditId.value = expandedAuditId.value === id ? null : id
+}
+
+function actorLabel(entry: AuditEntry): string {
+  if (entry.actorName) return entry.actorName
+  if (entry.actorEmail) return entry.actorEmail
+  if (entry.actorId) return `ID ${entry.actorId}`
+  return `Usuario #${entry.institutionalUserId}`
+}
+
+function operationBadgeClass(entry: AuditEntry): string {
+  if (entry.operationLabel === 'Alta') return 'bg-secondary-container text-on-secondary-container'
+  if (entry.operationLabel === 'Baja lógica') return 'bg-error-container text-error'
+  if (entry.operation === 'DELETE') return 'bg-error text-white'
+  return 'bg-surface-container text-primary'
+}
 
 const searchQuery = ref('')
 const activeRoleFilter = ref<'Todos' | AdminUserRole>('Todos')
@@ -218,24 +320,21 @@ async function toggleUserStatus(user: DirectoryUser) {
   }
 }
 
-function generateReport(format: 'PDF' | 'Excel', docLabel: string) {
-  if (format === 'Excel') {
-    const headers = ['Nombre', 'Correo', 'Identificador', 'Rol', 'Último Acceso', 'Estado']
-    const rows = users.value.map((u) => [u.name, u.email, u.code, u.role, u.lastAccess, u.status])
-    const escapeCsv = (v: string) => `"${v.replace(/"/g, '""')}"`
-    const csv = '\uFEFF' + [headers, ...rows].map((r) => r.map(escapeCsv).join(',')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${docLabel.toLowerCase().replace(/\s+/g, '_')}.csv`
-    link.click()
-    URL.revokeObjectURL(url)
-  }
-  triggerToast('Descarga en Proceso', `${format} de ${docLabel} preparado por el servidor.`, 'download_done')
+const auditTotalPages = computed(() =>
+  Math.max(1, Math.ceil(auditTotal.value / auditPageSize.value)),
+)
+
+function changeAuditPage(nextPage: number) {
+  const safePage = Math.min(Math.max(1, nextPage), auditTotalPages.value)
+  if (safePage === auditPage.value) return
+  auditPage.value = safePage
+  void loadAudit()
 }
 
-onMounted(loadAccess)
+onMounted(() => {
+  void loadAccess()
+  void loadAudit()
+})
 
 onBeforeUnmount(() => {
   if (toastTimer !== null) clearTimeout(toastTimer)
@@ -322,7 +421,7 @@ onBeforeUnmount(() => {
         <!-- Main Functional Split: Left = User Form (7 cols) / Right = Executive Reports (5 cols) -->
         <section class="admin-split-grid">
           <!-- Left: Crear Nuevo Usuario y Asignar Rol -->
-          <div class="admin-col-7 bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-slate-200 flex flex-col">
+          <div class="admin-col-12 bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-slate-200 flex flex-col">
             <div class="flex items-center gap-3 pb-4">
               <div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary shrink-0">
                 <span class="material-symbols-outlined text-[20px]">person_add</span>
@@ -478,52 +577,211 @@ onBeforeUnmount(() => {
               </div>
             </form>
           </div>
+        </section>
 
-          <!-- Right: Reportes y Auditoría -->
-          <div class="admin-col-5 flex flex-col gap-4">
-            <div class="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-slate-200 flex flex-col">
-              <div class="flex items-center gap-3 pb-3 mb-2">
-                <div class="w-9 h-9 rounded-lg bg-secondary-container/40 flex items-center justify-center text-secondary shrink-0">
-                  <span class="material-symbols-outlined text-[20px]">assessment</span>
-                </div>
-                <div>
-                  <h2 class="font-headline-sm !text-lg text-primary font-bold">Reportes y Auditoría</h2>
-                  <p class="font-body-sm text-body-sm text-on-surface-variant">
-                    Descarga de reportes oficiales en PDF y Excel
-                  </p>
-                </div>
+        <!-- Historial de Auditoría -->
+        <section class="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-slate-200 flex flex-col">
+          <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-lg bg-secondary-container/40 flex items-center justify-center text-secondary shrink-0">
+                <span class="material-symbols-outlined text-[20px]">history</span>
               </div>
+              <div>
+                <h2 class="font-headline-sm !text-lg text-primary font-bold">Historial de Auditoría</h2>
+                <p class="font-body-sm text-body-sm text-on-surface-variant">
+                  Movimientos registrados en el sistema, con filtros por fecha
+                </p>
+              </div>
+            </div>
+            <span class="font-body-sm text-body-sm text-on-surface-variant">
+              {{ auditTotal.toLocaleString('es-MX') }} movimientos
+            </span>
+          </div>
 
-              <div class="flex flex-col gap-2.5">
-                <div
-                  v-for="rep in reportItems"
-                  :key="rep.key"
-                  class="p-3 bg-surface rounded-xl hover:bg-surface-container-low transition-colors border border-slate-200 flex flex-col gap-1.5"
-                >
-                  <div class="flex flex-col">
-                    <h3 class="font-label-lg text-label-lg font-bold text-on-surface">{{ rep.title }}</h3>
-                    <p class="font-body-sm text-body-sm text-on-surface-variant">{{ rep.description }}</p>
-                  </div>
-                  <div class="flex items-center justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-primary hover:bg-primary hover:text-on-primary transition-colors text-label-sm font-label-sm font-semibold flex items-center gap-1 shadow-sm border border-slate-200 cursor-pointer"
-                      @click="generateReport('PDF', rep.docLabel)"
-                    >
-                      <span class="material-symbols-outlined text-[16px] text-error">picture_as_pdf</span>
-                      <span>Generar PDF</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-primary hover:bg-secondary-container hover:text-on-secondary-container transition-colors text-label-sm font-label-sm font-semibold flex items-center gap-1 shadow-sm border border-slate-200 cursor-pointer"
-                      @click="generateReport('Excel', rep.docLabel)"
-                    >
-                      <span class="material-symbols-outlined text-[16px] text-emerald-600">table_view</span>
-                      <span>Exportar Excel</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
+          <form class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pb-4" @submit.prevent="applyAuditFilters">
+            <label class="flex flex-col gap-1">
+              <span class="font-label-lg text-label-lg text-on-surface font-semibold">Fecha desde</span>
+              <input
+                v-model="auditFilters.from"
+                type="date"
+                class="h-10 px-3 rounded-lg border border-slate-200 bg-surface text-on-surface font-body-md text-body-md focus:ring-2 focus:ring-secondary outline-none"
+              />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="font-label-lg text-label-lg text-on-surface font-semibold">Fecha hasta</span>
+              <input
+                v-model="auditFilters.to"
+                type="date"
+                class="h-10 px-3 rounded-lg border border-slate-200 bg-surface text-on-surface font-body-md text-body-md focus:ring-2 focus:ring-secondary outline-none"
+              />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="font-label-lg text-label-lg text-on-surface font-semibold">Tabla</span>
+              <select
+                v-model="auditFilters.table"
+                class="admin-select h-10 px-3 rounded-lg border border-slate-200 bg-surface text-on-surface font-body-md text-body-md focus:ring-2 focus:ring-secondary outline-none cursor-pointer appearance-none"
+              >
+                <option v-for="option in auditTableOptions" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </option>
+              </select>
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="font-label-lg text-label-lg text-on-surface font-semibold">Movimiento</span>
+              <select
+                v-model="auditFilters.operation"
+                class="admin-select h-10 px-3 rounded-lg border border-slate-200 bg-surface text-on-surface font-body-md text-body-md focus:ring-2 focus:ring-secondary outline-none cursor-pointer appearance-none"
+              >
+                <option v-for="option in auditOperationOptions" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </option>
+              </select>
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class="font-label-lg text-label-lg text-on-surface font-semibold">Usuario</span>
+              <input
+                v-model="auditFilters.actor"
+                type="text"
+                placeholder="Nombre, correo o ID"
+                class="h-10 px-3 rounded-lg border border-slate-200 bg-surface text-on-surface font-body-md text-body-md focus:ring-2 focus:ring-secondary outline-none"
+              />
+            </label>
+            <div class="flex items-end">
+              <button
+                type="submit"
+                :disabled="auditLoading"
+                class="h-10 px-4 rounded-lg bg-primary text-on-primary hover:bg-primary-container transition-colors font-label-lg text-label-lg flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <span class="material-symbols-outlined text-[18px]">filter_list</span>
+                <span>Filtrar</span>
+              </button>
+            </div>
+          </form>
+
+          <div class="overflow-x-auto w-full">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-surface text-on-surface-variant font-label-md text-label-md uppercase tracking-wider">
+                  <th class="py-3 px-4 rounded-l-lg">Fecha</th>
+                  <th class="py-3 px-4">Usuario</th>
+                  <th class="py-3 px-4">Movimiento</th>
+                  <th class="py-3 px-4">Tabla</th>
+                  <th class="py-3 px-4">Registro afectado</th>
+                  <th class="py-3 px-4 text-right rounded-r-lg">Detalle</th>
+                </tr>
+              </thead>
+              <tbody class="font-body-md text-body-md divide-y divide-slate-200">
+                <tr v-if="auditLoading">
+                  <td colspan="6" class="py-8 px-4 text-center text-on-surface-variant text-xs">
+                    Cargando historial...
+                  </td>
+                </tr>
+                <tr v-else-if="auditEntries.length === 0">
+                  <td colspan="6" class="py-8 px-4 text-center text-on-surface-variant text-xs">
+                    Sin movimientos en el rango seleccionado.
+                  </td>
+                </tr>
+                <template v-else>
+                  <template v-for="entry in auditEntries" :key="entry.id">
+                    <tr class="hover:bg-surface/60 transition-colors">
+                      <td class="py-3 px-4 text-on-surface-variant font-body-sm text-body-sm whitespace-nowrap">
+                        {{ formatAccessDate(entry.operationDate) }}
+                      </td>
+                      <td class="py-3 px-4">
+                        <div class="flex flex-col gap-0.5">
+                          <span class="font-label-lg text-label-lg font-semibold text-on-surface">{{ actorLabel(entry) }}</span>
+                          <span class="font-body-sm text-body-sm text-on-surface-variant">
+                            {{ entry.actorEmail || entry.actorId || `Usuario #${entry.institutionalUserId}` }}
+                          </span>
+                          <span
+                            v-if="entry.actorRole"
+                            class="inline-flex w-fit items-center gap-1 px-2 py-0.5 rounded-full font-label-sm text-label-sm font-semibold bg-surface-container text-primary"
+                          >
+                            <span class="material-symbols-outlined text-[12px]">badge</span>
+                            {{ entry.actorRole }}
+                          </span>
+                          <span v-else class="font-body-sm text-body-sm text-on-surface-variant">
+                            Sin rol registrado
+                          </span>
+                        </div>
+                      </td>
+                      <td class="py-3 px-4">
+                        <span
+                          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-label-sm text-label-sm font-semibold"
+                          :class="operationBadgeClass(entry)"
+                        >
+                          {{ entry.operationLabel }}
+                        </span>
+                      </td>
+                      <td class="py-3 px-4 text-on-surface-variant">{{ entry.tableLabel }}</td>
+                      <td class="py-3 px-4">
+                        <div class="flex flex-col">
+                          <span class="font-label-lg text-label-lg text-on-surface">{{ entry.summary }}</span>
+                          <span v-if="entry.recordId" class="font-body-sm text-body-sm text-on-surface-variant">
+                            #{{ entry.recordId }}
+                          </span>
+                        </div>
+                      </td>
+                      <td class="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          class="p-1.5 rounded-lg text-primary hover:bg-surface-container transition-colors cursor-pointer"
+                          :title="expandedAuditId === entry.id ? 'Ocultar detalle' : 'Ver detalle'"
+                          @click="toggleAuditDetail(entry.id)"
+                        >
+                          <span class="material-symbols-outlined text-[18px]">
+                            {{ expandedAuditId === entry.id ? 'expand_less' : 'expand_more' }}
+                          </span>
+                        </button>
+                      </td>
+                    </tr>
+                    <tr v-if="expandedAuditId === entry.id" class="bg-surface/60">
+                      <td colspan="6" class="py-3 px-4">
+                        <div v-if="entry.changes.length === 0" class="font-body-sm text-body-sm text-on-surface-variant">
+                          Sin cambios de campos visibles para este movimiento.
+                        </div>
+                        <ul v-else class="flex flex-col gap-1">
+                          <li
+                            v-for="change in entry.changes"
+                            :key="change.field"
+                            class="font-mono text-xs text-on-surface"
+                          >
+                            <span class="font-semibold">{{ change.field }}:</span>
+                            <span class="text-error">{{ change.oldValue ?? '—' }}</span>
+                            <span class="text-on-surface-variant"> → </span>
+                            <span class="text-emerald-700">{{ change.newValue ?? '—' }}</span>
+                          </li>
+                        </ul>
+                      </td>
+                    </tr>
+                  </template>
+                </template>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 mt-2 border-t border-slate-200">
+            <span class="font-body-sm text-body-sm text-on-surface-variant">
+              Página <span class="font-semibold text-primary">{{ auditPage }}</span> de
+              <span class="font-semibold text-primary">{{ auditTotalPages }}</span>
+            </span>
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface hover:text-on-surface transition-colors disabled:opacity-40 cursor-pointer"
+                :disabled="auditPage <= 1 || auditLoading"
+                @click="changeAuditPage(auditPage - 1)"
+              >
+                <span class="material-symbols-outlined text-[18px]">chevron_left</span>
+              </button>
+              <button
+                type="button"
+                class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface hover:text-on-surface transition-colors disabled:opacity-40 cursor-pointer"
+                :disabled="auditPage >= auditTotalPages || auditLoading"
+                @click="changeAuditPage(auditPage + 1)"
+              >
+                <span class="material-symbols-outlined text-[18px]">chevron_right</span>
+              </button>
             </div>
           </div>
         </section>
@@ -814,6 +1072,7 @@ onBeforeUnmount(() => {
   }
   .admin-col-7 { grid-column: span 7 / span 7; }
   .admin-col-5 { grid-column: span 5 / span 5; }
+  .admin-col-12 { grid-column: span 12 / span 12; }
 }
 
 @media (min-width: 1280px) {

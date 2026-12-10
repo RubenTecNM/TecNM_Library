@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace TecNM.Api.Features.Circulation;
 
 [ApiController]
+[Authorize(Roles = "Bibliotecario")]
 [Route("api/[controller]")]
 public sealed class CirculationController(
     ICirculationService circulationService) : ControllerBase

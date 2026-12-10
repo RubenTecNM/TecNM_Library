@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace TecNM.Api.Features.Attendance;
 
 [ApiController]
+[Authorize(Roles = "Bibliotecario")]
 [Route("api/[controller]")]
 public sealed class AttendanceController(IAttendanceService attendanceService) : ControllerBase
 {

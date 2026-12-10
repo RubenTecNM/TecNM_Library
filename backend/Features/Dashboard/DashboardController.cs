@@ -9,6 +9,7 @@ namespace TecNM.Api.Features.Dashboard;
 /// Top 5 de libros más solicitados y distribución demográfica por género.
 /// </summary>
 [ApiController]
+[Authorize(Roles = "Bibliotecario")]
 [Route("api/[controller]")]
 [Produces("application/json")]
 public sealed class DashboardController(IDashboardService dashboardService) : ControllerBase

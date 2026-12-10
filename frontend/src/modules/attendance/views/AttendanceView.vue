@@ -47,73 +47,6 @@ interface VisitRecord {
   isNew?: boolean
 }
 
-interface PadronEntry {
-  matricula: string
-  correo: string
-  nombre: string
-  carrera: string
-  majorId: number | null
-  genero: GenderType
-  rol: VisitorRoleType
-}
-
-const PADRON_TECNM: Record<string, PadronEntry> = {
-  '21050842': {
-    matricula: '21050842',
-    correo: 'c.mendoza@monclova.tecnm.mx',
-    nombre: 'Carlos Alberto Mendoza Rivas',
-    carrera: 'Ing. Informática',
-    majorId: 1,
-    genero: 'Masculino',
-    rol: 'Alumno',
-  },
-  'c.mendoza@monclova.tecnm.mx': {
-    matricula: '21050842',
-    correo: 'c.mendoza@monclova.tecnm.mx',
-    nombre: 'Carlos Alberto Mendoza Rivas',
-    carrera: 'Ing. Informática',
-    majorId: 1,
-    genero: 'Masculino',
-    rol: 'Alumno',
-  },
-  'docente.rh@monclova.tecnm.mx': {
-    matricula: 'DOC-0841',
-    correo: 'docente.rh@monclova.tecnm.mx',
-    nombre: 'Ing. Roberto Hernández D.',
-    carrera: 'Informática / Docente Titular',
-    majorId: null,
-    genero: 'Masculino',
-    rol: 'Docente',
-  },
-  'doc-0841': {
-    matricula: 'DOC-0841',
-    correo: 'docente.rh@monclova.tecnm.mx',
-    nombre: 'Ing. Roberto Hernández D.',
-    carrera: 'Informática / Docente Titular',
-    majorId: null,
-    genero: 'Masculino',
-    rol: 'Docente',
-  },
-  '21570389': {
-    matricula: '21570389',
-    correo: 'ana.garza@monclova.tecnm.mx',
-    nombre: 'Ana Sofía Garza V.',
-    carrera: 'Ing. Informática',
-    majorId: 1,
-    genero: 'Femenino',
-    rol: 'Alumno',
-  },
-  '22570014': {
-    matricula: '22570014',
-    correo: 'luis.ramos@monclova.tecnm.mx',
-    nombre: 'Luis Fernando Ramos P.',
-    carrera: 'Ing. en Gestión Empresarial',
-    majorId: 2,
-    genero: 'Masculino',
-    rol: 'Alumno',
-  },
-}
-
 const VISITOR_ROLE_OPTIONS: VisitorRoleOption[] = [
   { name: 'Alumno', icon: 'school', colorClass: 'text-[#1B396A]' },
   { name: 'Docente', icon: 'badge', colorClass: 'text-[#C5A059]' },
@@ -308,17 +241,15 @@ const deletingVisitId = ref<number | null>(null)
 const apiError = ref('')
 
 const majors = ref<MajorApiDto[]>([...DEFAULT_MAJORS])
-const padronSearchInput = ref('')
 const currentDateLabel = ref(formatLongSpanishDate(nowDate))
 const autoShift = ref<ShiftType>(calculateShiftByTime(nowDate))
 
 const form = reactive({
   dateIso: todayIso,
-  visitorName: 'Carlos Alberto Mendoza Rivas',
+  visitorName: '',
   visitorRole: 'Alumno' as VisitorRoleType,
   gender: 'Masculino' as GenderType,
   majorId: 1 as number | null,
-  majorLabel: 'Ing. Informática',
   service: 'Presencial' as ServiceType,
   note: '',
 })
@@ -335,69 +266,13 @@ function refreshAutoClockAndShift() {
   autoShift.value = calculateShiftByTime(now)
 }
 
-function applyPadronUser(user: PadronEntry) {
-  form.visitorName = user.nombre
-  form.majorLabel = user.carrera
-  form.majorId = user.majorId
-  form.gender = user.genero
-  form.visitorRole = user.rol
-  refreshAutoClockAndShift()
-}
-
-function consultarPadron() {
-  const query = padronSearchInput.value.trim()
-  if (!query) {
-    showToast('Consulta de Padrón', 'Por favor ingrese una matrícula o correo institucional.')
-    return
+function selectVisitorRole(roleName: VisitorRoleType) {
+  form.visitorRole = roleName
+  if (roleName !== 'Alumno') {
+    form.majorId = null
+  } else if (form.majorId === null) {
+    form.majorId = majors.value[0]?.id ?? 1
   }
-
-  const clean = query.toLowerCase()
-  const match =
-    PADRON_TECNM[clean] ??
-    Object.values(PADRON_TECNM).find(
-      (entry) =>
-        entry.matricula.toLowerCase() === clean ||
-        entry.correo.toLowerCase() === clean ||
-        entry.nombre.toLowerCase().includes(clean),
-    )
-
-  if (match) {
-    applyPadronUser(match)
-    showToast('Registro de Asistencia', `Usuario validado: ${match.nombre} (${match.rol})`)
-    return
-  }
-
-  // Fallback for real visitors not in demo dictionary
-  const existingVisit = visits.value.find((v) => v.nombre.toLowerCase().includes(clean))
-  if (existingVisit) {
-    applyPadronUser({
-      matricula: query.toUpperCase(),
-      correo: '',
-      nombre: existingVisit.nombre,
-      carrera: existingVisit.carrera,
-      majorId: existingVisit.majorId,
-      genero: existingVisit.genero,
-      rol: existingVisit.tipo,
-    })
-    showToast('Registro de Asistencia', `Usuario validado: ${existingVisit.nombre} (${existingVisit.tipo})`)
-    return
-  }
-
-  applyPadronUser({
-    matricula: query.toUpperCase(),
-    correo: '',
-    nombre: query,
-    carrera: 'Visitante Externo / Comunidad',
-    majorId: null,
-    genero: 'Masculino',
-    rol: 'Otro',
-  })
-  showToast('Registro de Asistencia', `Registro preparado para: ${query}`)
-}
-
-function cargarDemoUser(key: string) {
-  padronSearchInput.value = key
-  consultarPadron()
 }
 
 // Edit modal state
@@ -525,7 +400,10 @@ function selectService(serviceName: ServiceType) {
 }
 
 function limpiarFormulario() {
-  padronSearchInput.value = ''
+  form.visitorName = ''
+  form.visitorRole = 'Alumno'
+  form.gender = 'Masculino'
+  form.majorId = majors.value[0]?.id ?? 1
   form.note = ''
   selectService('Presencial')
   refreshAutoClockAndShift()
@@ -575,7 +453,10 @@ async function handleRegisterVisit() {
 
   refreshAutoClockAndShift()
   const cleanVisitorName = form.visitorName.trim()
-  if (!cleanVisitorName) return
+  if (!cleanVisitorName) {
+    apiError.value = 'Debes escribir el nombre del visitante.'
+    return
+  }
 
   const now = new Date()
   const currentTodayIso = toLocalIsoDate(now)
@@ -828,53 +709,7 @@ onBeforeUnmount(() => {
         </div>
 
         <form class="p-6 flex flex-col gap-6" @submit.prevent="handleRegisterVisit">
-          <!-- Barra de Búsqueda de Usuario -->
-          <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col gap-2.5">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <label class="text-sm font-semibold text-slate-800 flex items-center gap-1.5" for="padronSearchInput">
-                <span class="material-symbols-outlined text-[#1B396A] text-[18px]">badge</span>
-                <span>Buscar Usuario</span>
-              </label>
-              <span class="text-xs text-slate-400">Presiona Enter o clic en Consultar</span>
-            </div>
-
-            <div class="flex flex-col sm:flex-row items-stretch gap-2.5">
-              <div class="relative flex-1">
-                <span class="material-symbols-outlined absolute left-3.5 top-3 text-slate-400 text-[20px] pointer-events-none">
-                  search
-                </span>
-                <input
-                  id="padronSearchInput"
-                  v-model="padronSearchInput"
-                  autocomplete="off"
-                  class="w-full !h-11 !min-h-0 !pl-10 !pr-4 !py-0 !rounded-xl bg-white text-slate-800 text-sm border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A] focus:border-transparent transition-all"
-                  placeholder="Ingresa matrícula escolar o correo institucional (ej. 21050389 o docente.rh@monclova.tecnm.mx)..."
-                  type="text"
-                  @keydown.enter.prevent="consultarPadron"
-                />
-              </div>
-              <button
-                type="button"
-                class="h-11 px-5 rounded-xl bg-[#1B396A] hover:bg-[#0F2548] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98] shrink-0 cursor-pointer"
-                @click="consultarPadron"
-              >
-                <span class="material-symbols-outlined text-[19px]">person_search</span>
-                <span>Consultar</span>
-              </button>
-            </div>
-
-            <div class="flex items-center gap-2 flex-wrap pt-1 text-xs">
-              <button
-                type="button"
-                class="px-2.5 py-1 rounded-lg bg-white hover:bg-[#C5A059]/15 border border-slate-200 text-[#1B396A] font-medium transition-colors cursor-pointer"
-                @click="cargarDemoUser('21570389')"
-              >
-                21570389 (Alumna)
-              </button>
-            </div>
-          </div>
-
-          <!-- DATOS BLOQUEADOS / READONLY -->
+          <!-- DATOS DEL VISITANTE -->
           <div class="att-grid-12">
             <!-- 1. Fecha Actual -->
             <div class="att-col-4 flex flex-col gap-1.5">
@@ -928,49 +763,57 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <!-- 3. Género Registrado -->
+            <!-- 3. Género -->
             <div class="att-col-4 flex flex-col gap-1.5">
-              <span class="text-xs font-semibold text-slate-700 flex items-center justify-between">
-                <span class="flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">wc</span>
-                  <span>Género Registrado</span>
-                </span>
-                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
-                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
-                </span>
+              <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[#1B396A] text-[16px]">wc</span>
+                <span>Género</span>
               </span>
               <div class="flex items-center gap-2 h-11">
-                <div class="flex items-center justify-center gap-1.5 flex-1 h-full rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold cursor-not-allowed select-none">
-                  <span :class="['text-sm font-bold', form.gender === 'Femenino' ? 'text-rose-500' : 'text-[#1B396A]']">
-                    {{ form.gender === 'Femenino' ? '♀' : '♂' }}
-                  </span>
-                  <span :class="['font-semibold', form.gender === 'Femenino' ? 'text-rose-600' : 'text-[#1B396A]']">
-                    {{ form.gender }}
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  :class="[
+                    'flex items-center justify-center gap-1.5 flex-1 h-full rounded-xl text-xs transition-all cursor-pointer border',
+                    form.gender === 'Masculino'
+                      ? 'font-semibold bg-[#1B396A] text-white border-[#1B396A]'
+                      : 'font-medium bg-white text-slate-700 border-slate-300 hover:bg-slate-50',
+                  ]"
+                  @click="form.gender = 'Masculino'"
+                >
+                  <span class="text-sm font-bold">♂</span><span>Masculino</span>
+                </button>
+                <button
+                  type="button"
+                  :class="[
+                    'flex items-center justify-center gap-1.5 flex-1 h-full rounded-xl text-xs transition-all cursor-pointer border',
+                    form.gender === 'Femenino'
+                      ? 'font-semibold bg-[#1B396A] text-white border-[#1B396A]'
+                      : 'font-medium bg-white text-slate-700 border-slate-300 hover:bg-slate-50',
+                  ]"
+                  @click="form.gender = 'Femenino'"
+                >
+                  <span class="text-sm font-bold">♀</span><span>Femenino</span>
+                </button>
               </div>
             </div>
 
             <!-- 4. Nombre del Visitante -->
             <div class="att-col-6 flex flex-col gap-1.5">
-              <label class="text-xs font-semibold text-slate-700 flex items-center justify-between" for="nombreVisitanteInput">
-                <span class="flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">person</span>
-                  <span>Nombre del Visitante</span>
-                </span>
-                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
-                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
-                </span>
+              <label class="text-xs font-semibold text-slate-700 flex items-center gap-1.5" for="nombreVisitanteInput">
+                <span class="material-symbols-outlined text-[#1B396A] text-[16px]">person</span>
+                <span>Nombre del Visitante</span>
               </label>
               <div class="relative">
                 <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
-                  <span class="material-symbols-outlined text-slate-400 text-[18px]">verified_user</span>
+                  <span class="material-symbols-outlined text-slate-400 text-[18px]">badge</span>
                 </div>
                 <input
                   id="nombreVisitanteInput"
-                  :value="form.visitorName"
-                  class="w-full !h-11 !min-h-0 !pl-10 !pr-4 !py-0 !rounded-xl bg-slate-100 text-slate-800 text-sm font-semibold border border-slate-200 cursor-not-allowed select-none"
-                  readonly
+                  v-model="form.visitorName"
+                  autocomplete="off"
+                  class="w-full !h-11 !min-h-0 !pl-10 !pr-4 !py-0 !rounded-xl bg-white text-slate-800 text-sm border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A] focus:border-transparent transition-all"
+                  maxlength="150"
+                  placeholder="Escribe el nombre completo del visitante"
                   required
                   type="text"
                 />
@@ -979,43 +822,35 @@ onBeforeUnmount(() => {
 
             <!-- 5. Carrera / Adscripción -->
             <div class="att-col-3 flex flex-col gap-1.5">
-              <label class="text-xs font-semibold text-slate-700 flex items-center justify-between" for="carreraInput">
-                <span class="flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">school</span>
-                  <span>Carrera / Adscripción</span>
-                </span>
-                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
-                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
-                </span>
+              <label class="text-xs font-semibold text-slate-700 flex items-center gap-1.5" for="carreraInput">
+                <span class="material-symbols-outlined text-[#1B396A] text-[16px]">school</span>
+                <span>Carrera / Adscripción</span>
               </label>
-              <input
+              <select
                 id="carreraInput"
-                :value="form.majorLabel"
-                class="w-full !h-11 !min-h-0 !px-3.5 !py-0 !rounded-xl bg-slate-100 text-slate-700 text-sm font-medium border border-slate-200 cursor-not-allowed select-none"
-                readonly
-                type="text"
-              />
+                v-model="form.majorId"
+                :disabled="isMajorDisabled"
+                class="w-full !h-11 !min-h-0 !px-3.5 !py-0 !rounded-xl bg-white text-slate-800 text-sm border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A] focus:border-transparent transition-all disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+              >
+                <option :value="null">No aplica</option>
+                <option v-for="m in majors" :key="m.id" :value="m.id">{{ m.name }}</option>
+              </select>
             </div>
 
             <!-- 6. Tipo de Visitante -->
             <div class="att-col-3 flex flex-col gap-1.5">
-              <span class="text-xs font-semibold text-slate-700 flex items-center justify-between">
-                <span class="flex items-center gap-1.5">
-                  <span class="material-symbols-outlined text-[#1B396A] text-[16px]">assignment_ind</span>
-                  <span>Tipo de Visitante</span>
-                </span>
-                <span class="text-[10px] text-slate-400 font-normal flex items-center gap-0.5">
-                  <span class="material-symbols-outlined text-[13px]">lock</span> Bloqueado
-                </span>
-              </span>
-              <div class="flex items-center justify-center gap-2 h-11 px-3.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold cursor-not-allowed select-none">
-                <span :class="['material-symbols-outlined text-[18px]', VISITOR_ROLE_META[form.visitorRole].colorClass]">
-                  {{ VISITOR_ROLE_META[form.visitorRole].icon }}
-                </span>
-                <span :class="['font-bold', VISITOR_ROLE_META[form.visitorRole].colorClass]">
-                  {{ form.visitorRole }}
-                </span>
-              </div>
+              <label class="text-xs font-semibold text-slate-700 flex items-center gap-1.5" for="tipoVisitanteInput">
+                <span class="material-symbols-outlined text-[#1B396A] text-[16px]">assignment_ind</span>
+                <span>Tipo de Visitante</span>
+              </label>
+              <select
+                id="tipoVisitanteInput"
+                v-model="form.visitorRole"
+                class="w-full !h-11 !min-h-0 !px-3.5 !py-0 !rounded-xl bg-white text-slate-800 text-sm border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#1B396A] focus:border-transparent transition-all"
+                @change="selectVisitorRole(form.visitorRole)"
+              >
+                <option v-for="role in VISITOR_ROLE_OPTIONS" :key="role.name" :value="role.name">{{ role.name }}</option>
+              </select>
             </div>
           </div>
 

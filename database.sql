@@ -506,6 +506,14 @@ INSERT INTO Book (title, note, author, folio, dewey, cutter, status_id, shelf_id
 ('Libros Condensados', NULL, NULL, '3002', '810.6', 'L6979', 2, 5, 1, CURRENT_TIMESTAMP, B'1')
 ON CONFLICT (folio) DO NOTHING;
 
+-- Los ejemplares se siembran disponibles; "Prestado" se deriva de préstamos activos.
+UPDATE Book SET status_id = 1
+WHERE status_id = 2
+  AND NOT EXISTS (
+    SELECT 1 FROM Loan l
+    WHERE l.book_id = Book.id AND l.returndate IS NULL AND l.idstatus = B'1'
+  );
+
 -- 6. Catálogo de Autores (Author) y Relaciones N:M (Book_Author) generados desde los 162 libros reales
 INSERT INTO Author (name, lastName, idUserCreate, dateCreate, idStatus)
 SELECT
@@ -633,6 +641,9 @@ CREATE TABLE AuditLog (
     record_id INT NULL,
     operation VARCHAR(15) NOT NULL,
     institutional_user_id INT NOT NULL DEFAULT 1,
+    actor_id VARCHAR(80) NULL,
+    actor_name VARCHAR(200) NULL,
+    actor_email VARCHAR(200) NULL,
     db_user VARCHAR(60) NOT NULL DEFAULT CURRENT_USER,
     operation_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     old_data JSONB NULL,
@@ -662,6 +673,9 @@ DECLARE
     v_user_id INT := 1;
     v_old_json JSONB := NULL;
     v_new_json JSONB := NULL;
+    v_actor_id VARCHAR(80) := NULLIF(current_setting('app.actor_id', true), '');
+    v_actor_name VARCHAR(200) := NULLIF(current_setting('app.actor_name', true), '');
+    v_actor_email VARCHAR(200) := NULLIF(current_setting('app.actor_email', true), '');
 BEGIN
     IF (TG_OP = 'INSERT') THEN
         v_new_json := to_jsonb(NEW);
@@ -683,6 +697,9 @@ BEGIN
         record_id,
         operation,
         institutional_user_id,
+        actor_id,
+        actor_name,
+        actor_email,
         db_user,
         operation_date,
         old_data,
@@ -692,6 +709,9 @@ BEGIN
         v_record_id,
         TG_OP,
         v_user_id,
+        v_actor_id,
+        v_actor_name,
+        v_actor_email,
         CURRENT_USER,
         CURRENT_TIMESTAMP,
         v_old_json,
@@ -724,6 +744,38 @@ CREATE TRIGGER trg_audit_visit
 
 CREATE TRIGGER trg_audit_bookstatus
     AFTER INSERT OR UPDATE OR DELETE ON BookStatus
+    FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+CREATE TRIGGER trg_audit_shelf
+    AFTER INSERT OR UPDATE OR DELETE ON Shelf
+    FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+CREATE TRIGGER trg_audit_topic
+    AFTER INSERT OR UPDATE OR DELETE ON Topic
+    FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+CREATE TRIGGER trg_audit_author
+    AFTER INSERT OR UPDATE OR DELETE ON Author
+    FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+CREATE TRIGGER trg_audit_major
+    AFTER INSERT OR UPDATE OR DELETE ON Major
+    FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+CREATE TRIGGER trg_audit_service
+    AFTER INSERT OR UPDATE OR DELETE ON Service
+    FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+CREATE TRIGGER trg_audit_role
+    AFTER INSERT OR UPDATE OR DELETE ON Role
+    FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+CREATE TRIGGER trg_audit_book_author
+    AFTER INSERT OR UPDATE OR DELETE ON Book_Author
+    FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+CREATE TRIGGER trg_audit_book_topic
+    AFTER INSERT OR UPDATE OR DELETE ON Book_Topic
     FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
 
 -- ----------------------------------------------------------------------------

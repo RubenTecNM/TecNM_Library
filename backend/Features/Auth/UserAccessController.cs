@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace TecNM.Api.Features.Auth;
 
 [ApiController]
+[Authorize(Roles = "Admin")]
 [Route("api/admin/user-access")]
 public sealed class UserAccessController(IUserAccessService userAccessService) : ControllerBase
 {
