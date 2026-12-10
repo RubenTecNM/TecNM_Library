@@ -25,8 +25,8 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 | **📖 Inventario y Acervo** | Catálogo real de ejemplares con búsqueda reactiva en tiempo real (multi-término e insensible a mayúsculas y acentos en español) por título, autor, clasificación Dewey, Cutter, folio, estante y tema; ficha técnica detallada, alta de ejemplares y métricas globales del acervo. |
 | **🔄 Circulación y Préstamos** | Registro de préstamos y devoluciones con fechas de inicio/vencimiento (`DATE`), alertas de estatus (*En Tiempo*, *Vence Hoy*, *Vencido*, *Devuelto*) y datos del prestatario enriquecidos desde `TecNM_LoginControl` (solo se guarda `external_user_id`). |
 | **🪪 Registro de Asistencias** | Control diario de entradas independiente del módulo de préstamos: fecha bloqueada al día actual con sello de hora local de Monclova desde el servidor, catálogo normalizado de 7 carreras (`Major`) que se deshabilita automáticamente para *Docente*, *Administrativo* y *Otro*, filtros por rango, paginación, anulación con borrado lógico y exportación CSV. |
-| **🛡️ Auditoría y Seguridad** | Base de datos en **3FN** con campos de auditoría obligatorios, borrado lógico (`idStatus BIT(1)`), tabla particionada `AuditLog` con triggers automáticos, credenciales estrictamente mediante `.env` y autenticación delegada a `TecNM_LoginControl`. |
-| **💾 Copias de Seguridad** | Respaldo manual y automático programable (`Diario`, `Semanal`, `Mensual` con hora personalizable) mediante `pg_dump` comprimido (`.sql.gz`), descarga, eliminación y restauración atómica (`psql --single-transaction`) en volumen Docker dedicado `backups_data`. Ver **[docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md)**. |
+| **🛡️ Gobernanza, Auditoría y Seguridad** | Base de datos en **3FN**, borrado lógico (`idStatus BIT(1)`), **autorización por rol denegar-por-defecto** (`Admin`, `Bibliotecario`, `Lector` vía `user_access` + `TecNM_LoginControl`), historial de auditoría en las **13 tablas** con captura del actor real de sesión (`AuditActorMiddleware` + `GET /api/audit`), reportes CSV para Admin (`/api/reports/*`) y **HTTPS (TLS 1.2/1.3)** en Nginx. |
+| **💾 Copias de Seguridad** | Módulo exclusivo de `Admin` (`[Authorize(Roles = "Admin")]`): respaldo manual completo con `pg_dump` comprimido (`.sql.gz`), 3 KPIs con auto-refresco silencioso, descarga, eliminación y restauración atómica (`psql --single-transaction`) en volumen Docker `backups_data`. Ver **[docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md)**. |
 
 ---
 
@@ -37,7 +37,7 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 | **Frontend** | Vue 3 (Composition API + `<script setup>`), TypeScript, Vite 7, Tailwind CSS, Vue Router, Axios |
 | **Backend** | C# / .NET 10 Web API (RESTful), Entity Framework Core 10, Npgsql, Arquitectura por Features (Thin Controllers + Services) |
 | **Base de Datos** | PostgreSQL 17.4 — Normalización 3FN, vistas analíticas (`vw_*`), particionamiento declarativo (`AuditLog`) y triggers PL/pgSQL |
-| **Infraestructura** | Docker & Docker Compose, Nginx sobre Debian 13 (proxy inverso + SPA), red interna aislada para BD y volumen persistente `postgres_data` |
+| **Infraestructura** | Docker & Docker Compose, Nginx con **HTTPS (TLS 1.2/1.3)** sobre Debian 13 (proxy inverso + SPA), red interna aislada para BD, volúmenes persistentes `postgres_data` y `backups_data`, y zona horaria `America/Monterrey` |
 
 ---
 
@@ -45,25 +45,25 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 
 ### 1. Arquitectura de Contenedores y Flujo RESTful
 
-> El frontend **nunca** accede directamente a la base de datos. Toda operación fluye vía HTTP/JSON a través de Nginx hacia la API RESTful en .NET 10.
+> El frontend **nunca** accede directamente a la base de datos. Toda operación fluye vía HTTPS/JSON a través de Nginx (`:6050`) hacia la API RESTful en .NET 10.
 
 ```mermaid
 flowchart LR
-    User["👤 Usuario / Bibliotecario<br/>Navegador Web"]
-    Nginx["🌐 Nginx Proxy + SPA<br/>localhost:6050"]
-    Front["⚡ Vue 3 + TypeScript<br/>(Dashboard, Inventario,<br/>Préstamos, Asistencias)"]
-    Api["⚙️ Backend .NET 10 API<br/>localhost:6060/api/*"]
+    User["👤 Usuario / Bibliotecario / Admin<br/>Navegador Web"]
+    Nginx["🌐 Nginx Proxy HTTPS + SPA<br/>https://localhost:6050"]
+    Front["⚡ Vue 3 + TypeScript<br/>(Inventario, Préstamos, Asistencia,<br/>Dashboard, Admin, Respaldos)"]
+    Api["⚙️ Backend .NET 10 API<br/>backend:6060/api/*"]
     Db[("🐘 PostgreSQL 17.4<br/>db:5432 (Red Interna)")]
-    Vol[("💾 Volumen Persistente<br/>postgres_data")]
-    Auth["🔐 TecNM_LoginControl<br/>Autenticación Institucional"]
+    Vol[("💾 Volúmenes Persistentes<br/>postgres_data + backups_data")]
+    Auth["🔐 TecNM_LoginControl<br/>Autenticación y Padrón Remoto"]
 
-    User -->|HTTP| Nginx
+    User -->|HTTPS TLS 1.2/1.3| Nginx
     Nginx -->|Sirve SPA| Front
-    Nginx -->|Proxy /api/*| Api
+    Nginx -->|Proxy /api/* y /auth/remote-login| Api
     Front -->|Axios REST JSON| Nginx
-    Api -->|EF Core 10 / Npgsql| Db
+    Api -->|EF Core 10 / Npgsql + pg_dump/psql| Db
     Db --- Vol
-    Api -.->|Identidad / Sesión| Auth
+    Api -->|Canje sesión y consulta usuarios| Auth
 ```
 
 ### 2. Modelo Entidad-Relación (3FN)
@@ -149,16 +149,16 @@ erDiagram
 
 | Módulo | Método | Ruta | Descripción |
 | :--- | :---: | :--- | :--- |
-| **Salud** | `GET` | `/api/health` | Verifica disponibilidad del servicio backend. |
-| **Dashboard** | `GET` | `/api/dashboard?period=Ciclo` | Métricas ejecutivas consolidadas (`Hoy`, `Semanal`, `Mensual`, `Ciclo`). Ver [docs/API_Dashboard.md](docs/API_Dashboard.md). |
-| **Inventario** | `GET` | `/api/books` | Listado y búsqueda en tiempo real (`search`, `field`, `status`, `sortBy`). |
-| **Inventario** | `GET` | `/api/books/metrics` | Conteo global de ejemplares por estatus. |
-| **Asistencias** | `GET` | `/api/attendance/majors` | Catálogo de las 7 carreras oficiales (`Major`). |
-| **Asistencias** | `GET` | `/api/attendance/visits?from=&to=` | Historial de visitas filtrado por rango de fechas. |
-| **Asistencias** | `POST` | `/api/attendance/visits` | Registra una nueva visita (sello de hora local de Monclova en servidor). |
-| **Asistencias** | `DELETE` | `/api/attendance/visits/{id}` | Anulación de visita mediante borrado lógico (`idStatus = B'0'`). |
-| **Circulación** | `GET / POST` | `/api/circulation` | Gestión de préstamos activos y registro de devoluciones. |
-| **Copias de Seguridad** | `GET / POST / PUT / DELETE` | `/api/backups` | Respaldos `.sql.gz`, descarga, restauración atómica y programación automática. Ver [docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md). |
+| **Salud** | `GET` | `/api/health` | Verifica disponibilidad del servicio backend *(público)*. |
+| **Autenticación** | `GET / POST` | `/auth/remote-login`, `/api/auth/me`, `/api/auth/logout` | Canje de sesión con `TecNM_LoginControl`, perfil/rol activo y cierre de sesión. |
+| **Dashboard** | `GET` | `/api/dashboard?period=Ciclo` | Métricas ejecutivas consolidadas (`Hoy`, `Semanal`, `Mensual`, `Ciclo`) *(Bibliotecario)*. Ver [docs/API_Dashboard.md](docs/API_Dashboard.md). |
+| **Inventario** | `GET / POST / PUT / DELETE` | `/api/books`, `/api/books/metrics` | Búsqueda en vivo (`Lector`/`Bibliotecario`) y gestión de acervo, estantes y temas (`Bibliotecario`). |
+| **Asistencias** | `GET / POST / DELETE` | `/api/attendance/majors`, `/api/attendance/visits` | Catálogo de 7 carreras (`Major`), registro diario con hora local y borrado lógico *(Bibliotecario)*. |
+| **Circulación** | `GET / POST / PUT` | `/api/circulation/loans`, `/api/circulation/students` | Préstamos activos, renovaciones, devoluciones y búsqueda en `LoginControl` *(Bibliotecario)*. |
+| **Accesos (Admin)** | `GET / POST / DELETE` | `/api/admin/user-access` | Asignación y revocación de roles por correo (`Admin`, `Bibliotecario`, `Lector`) *(Admin)*. |
+| **Auditoría (Admin)** | `GET` | `/api/audit` | Historial paginado de `AuditLog` (13 tablas) con filtros y cambios campo a campo *(Admin)*. |
+| **Reportes CSV (Admin)** | `GET` | `/api/reports/{attendance\|overdue-loans\|withdrawals-repairs\|users}` | Descarga de reportes institucionales en CSV UTF-8 con BOM *(Admin)*. |
+| **Copias de Seguridad** | `GET / POST / PUT / DELETE` | `/api/backups` | Respaldos `.sql.gz`, descarga y restauración atómica *(Admin)*. Ver [docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md). |
 
 ---
 
@@ -207,7 +207,7 @@ docker compose up -d --build
 
 | Servicio | Contenedor | URL / Acceso |
 | :--- | :--- | :--- |
-| **Frontend + Proxy API** | `tecnm-library-nginx` | [http://localhost:6050](http://localhost:6050) |
+| **Frontend + Proxy HTTPS** | `tecnm-library-nginx` | [https://localhost:6050](https://localhost:6050) *(certificados en `./.docker/certs`)* |
 | **Backend API (.NET 10)** | `tecnm-library-backend` | [http://localhost:6060/api/health](http://localhost:6060/api/health) |
 | **Base de Datos (PostgreSQL)** | `tecnm-library-postgres` | `db:5432` *(solo red interna Docker)* |
 
@@ -233,34 +233,41 @@ docker compose logs -f backend
 ```text
 TecNM_Library/
 ├── backend/                        # API RESTful en C# (.NET 10 + EF Core 10)
+│   ├── Core/Identity/              # SessionBearerAuth, AuditActorMiddleware e Interceptor
 │   ├── Data/
 │   │   └── TecNMDbContext.cs       # Mapeo EF Core, filtros soft-delete y BitArray
 │   ├── Features/
 │   │   ├── Attendance/             # Controlador, servicio y DTOs de Asistencias
+│   │   ├── Audit/                  # Historial de auditoría (GET /api/audit) sobre AuditLog
+│   │   ├── Auth/                   # Login remoto (LoginControl), user_access y directorio
 │   │   ├── Backups/                # Copias de seguridad (pg_dump/psql + scheduler)
 │   │   ├── Books/                  # Entidades del dominio y servicio de Inventario
 │   │   ├── Circulation/            # Lógica de préstamos y devoluciones
-│   │   └── Dashboard/              # API analítica consolidada (/api/dashboard)
+│   │   ├── Dashboard/              # API analítica consolidada (/api/dashboard)
+│   │   └── Reports/                # Reportes CSV UTF-8 para Admin (/api/reports/*)
 │   ├── Dockerfile
-│   └── Program.cs                  # Configuración DI, CORS y pipeline HTTP
+│   └── Program.cs                  # DI, CORS, política denegar-por-defecto y pipeline HTTP
+├── database/scripts/               # Scripts idempotentes para volúmenes existentes (audit)
 ├── frontend/                       # SPA en Vue 3 + TypeScript + Vite
 │   └── src/
-│       ├── app/                    # Router y layout institucional (MainLayout)
+│       ├── app/                    # Router con guardas por rol y MainLayout
 │       ├── modules/
-│       │   ├── admin/              # Panel de control y Copias de Seguridad (backupsApi.ts)
+│       │   ├── admin/              # Panel de control (accesos + auditoría) y Copias de Seguridad
 │       │   ├── attendance/         # Registro de Asistencias + attendanceApi.ts
 │       │   ├── circulation/        # Préstamos y devoluciones
 │       │   ├── dashboard/          # Dashboard General + dashboardApi.ts
 │       │   └── inventory/          # Catálogo, búsqueda en vivo + inventoryApi.ts
-│       └── shared/                 # Cliente Axios (http.ts), estilos y componentes
-├── docker/                         # Configuración Nginx y compose de réplica
+│       └── shared/                 # Cliente Axios (http.ts), useAuth.ts, estilos y componentes
+├── docker/                         # Configuración Nginx (HTTPS TLS 1.2/1.3) y réplica
 │   └── nginx/
+├── specs/                          # Especificaciones técnicas (authorization.spec.md, audit.spec.md)
 ├── docs/                           # Documentación técnica, gobernanza TI y bitácora
 │   ├── 1.1_Modelo_BPM_Valor_Negocio.md     # Modelo BPMN, roles, cuellos de botella y valor de negocio
 │   ├── 1.2_Catalogo_Servicios_SLA.md       # Ficha de servicio, SLAs (Uptime 99%, RPO, RTO) y dependencias
 │   ├── 1.3_Gobernanza_Riesgos_Incidentes.md # Matriz de riesgos, incidentes P1-P4 y soporte
 │   ├── 1.4_Gestion_Cambio_Liberacion.md    # Plan de liberación sin interrupción, rollback e índice /docs
 │   ├── COPIAS_DE_SEGURIDAD.md              # Arquitectura, endpoints y operación de respaldos
+│   ├── GUIA_PRESENTACION.md                # Guía diapositiva por diapositiva para exposición
 │   ├── API_Reference.md                    # Documentación completa de las APIs RESTful
 │   ├── API_Dashboard.md                    # Especificación detallada de GET /api/dashboard
 │   └── Bitácora Odeth.md                   # Registro cronológico completo de cambios
@@ -279,7 +286,7 @@ TecNM_Library/
 | **1.2** | [1.2_Catalogo_Servicios_SLA.md](docs/1.2_Catalogo_Servicios_SLA.md) | Ficha de servicio institucional, Uptime 99%, RPO/RTO y dependencias críticas (`TecNM_LoginControl`). |
 | **1.3** | [1.3_Gobernanza_Riesgos_Incidentes.md](docs/1.3_Gobernanza_Riesgos_Incidentes.md) | Matriz de riesgos, categorización de incidentes P1–P4 y procedimiento de soporte. |
 | **1.4** | [1.4_Gestion_Cambio_Liberacion.md](docs/1.4_Gestion_Cambio_Liberacion.md) | Plan de liberación sin interrupción operativa, *smoke tests*, rollback e índice de `/docs`. |
-| **Backups** | [COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md) | Respaldos `.sql.gz`, volumen `backups_data` y restauración atómica PostgreSQL 19. |
+| **Backups** | [COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md) | Respaldos `.sql.gz`, volumen `backups_data` y restauración atómica en PostgreSQL. |
 
 ---
 
