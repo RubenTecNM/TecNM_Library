@@ -256,23 +256,8 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             return (null, "El tema seleccionado no existe.", false);
         }
 
-        var isbnExists = await db.Books.IgnoreQueryFilters()
-            .AnyAsync(b => b.Isbn != null && b.Isbn == normalizedIsbn);
-        if (isbnExists)
-        {
-            return (null, $"El ISBN '{normalizedIsbn}' ya está registrado en el sistema.", true);
-        }
-
-        var shelfName = shelf.Name;
-        var duplicateExists = await db.Books
-            .AnyAsync(b =>
-                b.Dewey.ToLower() == normalizedDewey.ToLower()
-                && b.Cutter.ToLower() == normalizedCutter.ToLower()
-                && b.ShelfId == shelf.Id);
-        if (duplicateExists)
-        {
-            return (null, $"Ya existe un libro con Dewey '{normalizedDewey}', Cutter '{normalizedCutter}' en el estante '{shelfName}'.", true);
-        }
+        // Copias del mismo libro: ISBN, Dewey, Cutter y demás datos pueden repetirse.
+        // El único campo único por ejemplar es el folio (resuelto abajo).
 
         var nextFolio = await GetNextAvailableFolioAsync();
         var requestedFolio = NormalizeFolio(req.Folio);
@@ -413,16 +398,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             book.ShelfId = shelf.Id;
         }
 
-        var duplicateExists = await db.Books
-            .AnyAsync(b =>
-                b.Id != id
-                && b.Dewey.ToLower() == book.Dewey.ToLower()
-                && b.Cutter.ToLower() == book.Cutter.ToLower()
-                && b.ShelfId == book.ShelfId);
-        if (duplicateExists)
-        {
-            return (null, $"Ya existe otro libro con Dewey '{book.Dewey}', Cutter '{book.Cutter}' en el mismo estante.", false, true);
-        }
+        // Copias del mismo libro: Dewey/Cutter repetidos en el mismo estante son válidos.
 
         await db.SaveChangesAsync();
 
