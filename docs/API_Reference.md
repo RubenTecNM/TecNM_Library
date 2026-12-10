@@ -2,7 +2,7 @@
 
 **Sistema de Gestión Bibliotecaria • Tecnológico Nacional de México — Campus Monclova**
 
-Este documento describe de forma integral la API RESTful desarrollada en **C# / .NET 10 (`TecNM.Api`)** que actúa como única capa de comunicación entre el frontend **Vue 3** y la base de datos **PostgreSQL 17.4**.
+Este documento describe de forma integral la API RESTful desarrollada en **C# / .NET 10 (`TecNM.Api`)** que actúa como única capa de comunicación entre el frontend **Vue 3** y la base de datos **PostgreSQL 19**.
 
 ---
 
@@ -15,7 +15,7 @@ flowchart LR
     UI["Vue 3 + TypeScript<br/>(frontend/src/modules/*)"] -->|Axios HTTP/JSON| HTTP["Cliente centralizado<br/>shared/api/http.ts"]
     HTTP -->|"/api/*"| NGINX["Nginx Proxy<br/>localhost:6050"]
     NGINX -->|"Proxy interno"| API["Backend .NET 10<br/>localhost:6060"]
-    API -->|"EF Core 10 (AsNoTracking / ACID)"| PG[("PostgreSQL 17.4<br/>db:5432")]
+    API -->|"EF Core 10 (AsNoTracking / ACID)"| PG[("PostgreSQL 19<br/>db:5432")]
 ```
 
 ### URLs Base y Encabezados

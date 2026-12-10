@@ -9,7 +9,7 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 [![Vue 3](https://img.shields.io/badge/Vue-3.5-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17.4-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-19-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
 [![Nginx](https://img.shields.io/badge/Nginx-Reverse_Proxy-009639?style=for-the-badge&logo=nginx&logoColor=white)](https://nginx.org/)
 
@@ -36,7 +36,7 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 | :--- | :--- |
 | **Frontend** | Vue 3 (Composition API + `<script setup>`), TypeScript, Vite 7, Tailwind CSS, Vue Router, Axios |
 | **Backend** | C# / .NET 10 Web API (RESTful), Entity Framework Core 10, Npgsql, Arquitectura por Features (Thin Controllers + Services) |
-| **Base de Datos** | PostgreSQL 17.4 — Normalización 3FN, vistas analíticas (`vw_*`), particionamiento declarativo (`AuditLog`) y triggers PL/pgSQL |
+| **Base de Datos** | PostgreSQL 19 — Normalización 3FN, vistas analíticas (`vw_*`), particionamiento declarativo (`AuditLog`) y triggers PL/pgSQL |
 | **Infraestructura** | Docker & Docker Compose, Nginx con **HTTPS (TLS 1.2/1.3)** sobre Debian 13 (proxy inverso + SPA), red interna aislada para BD, volúmenes persistentes `postgres_data` y `backups_data`, y zona horaria `America/Monterrey` |
 
 ---
@@ -53,7 +53,7 @@ flowchart LR
     Nginx["🌐 Nginx Proxy HTTPS + SPA<br/>https://localhost:6050"]
     Front["⚡ Vue 3 + TypeScript<br/>(Inventario, Préstamos, Asistencia,<br/>Dashboard, Admin, Respaldos)"]
     Api["⚙️ Backend .NET 10 API<br/>backend:6060/api/*"]
-    Db[("🐘 PostgreSQL 17.4<br/>db:5432 (Red Interna)")]
+    Db[("🐘 PostgreSQL 19<br/>db:5432 (Red Interna)")]
     Vol[("💾 Volúmenes Persistentes<br/>postgres_data + backups_data")]
     Auth["🔐 TecNM_LoginControl<br/>Autenticación y Padrón Remoto"]
 
