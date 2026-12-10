@@ -265,13 +265,15 @@ MODULE_ACCESS_AUTHORIZE_URL=https://localhost:5173/api/modules/authorize
 docker compose up -d --build
 ```
 
+**Alternativa guiada:** `.\install.ps1` (Windows) o `./install.sh` (Linux/Debian) verifican Docker, crean `.env` si falta, levantan PostgreSQL, aplican los **inserts obligatorios** (`database/scripts/seed-required.sql`: Topic, Book, Major, user_access + prerrequisitos) y la auditoría idempotente **sin borrar volúmenes**, levantan backend/Nginx y esperan la salud. Nunca ejecutan `docker compose down -v`.
+
 ### 4. Puertos y URLs de acceso
 
 | Servicio | Contenedor | URL / Acceso |
 | :--- | :--- | :--- |
-| **Frontend + Proxy HTTPS** | `tecnm-library-nginx` | [https://localhost:6050](https://localhost:6050) *(certificados en `./.docker/certs`)* |
-| **Backend API (.NET 10)** | `tecnm-library-backend` | [http://localhost:6060/api/health](http://localhost:6060/api/health) |
-| **Base de Datos (PostgreSQL)** | `tecnm-library-postgres` | `db:5432` *(solo red interna Docker)* |
+| **Frontend + Proxy HTTPS** | `tecnm-library-nginx` | [https://localhost:6050](https://localhost:6050) *(certificados en `./.docker/certs`; dominio local `modulo.tecnm-monclova.local` con entrada en `hosts`)* |
+| **Backend API (.NET 10)** | `tecnm-library-backend` | Solo vía Nginx: `https://localhost:6050/api/health` *(puerto `6060` interno, no publicado)* |
+| **Base de Datos (PostgreSQL)** | `tecnm-library-postgres` | `db:5432` interna; desde tu PC solo loopback `127.0.0.1:5433` (pgAdmin) |
 
 ### Comandos útiles de operación
 
