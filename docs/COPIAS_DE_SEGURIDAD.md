@@ -8,7 +8,7 @@ Documentación técnica y operativa del módulo **Copias de Seguridad** del sist
 
 El módulo permite exclusivamente al perfil **Admin** (`[Authorize(Roles = "Admin")]`) respaldar y restaurar de forma completa la base de datos **PostgreSQL** directamente desde la interfaz web (`/admin/backups`), sin acceso directo del frontend a la base de datos ni al puerto interno del backend.
 
-Toda comunicación fluye sobre **HTTPS (TLS 1.2/1.3)** a través del proxy inverso **Nginx** (`/api/backups/*`) hacia la API en **C# (.NET 10)**, que ejecuta `pg_dump` y `psql` (`postgresql-client-19` instalado en Debian 13, retrocompatible con PostgreSQL 17.4+) sobre la red interna de Docker.
+Toda comunicación fluye sobre **HTTPS (TLS 1.2/1.3)** a través del proxy inverso **Nginx** (`/api/backups/*`) hacia la API en **C# (.NET 10)**, que ejecuta `pg_dump` y `psql` (`postgresql-client-19` instalado en Debian 13, compatible con PostgreSQL 19) sobre la red interna de Docker.
 
 ```mermaid
 flowchart LR

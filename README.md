@@ -6,12 +6,12 @@
 
 Sistema web institucional para el control integral del acervo bibliográfico, circulación de préstamos, registro diario de asistencias y analítica ejecutiva en tiempo real.
 
-[![Vue 3](https://img.shields.io/badge/Vue-3.5-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vue 3.5](https://img.shields.io/badge/Vue-3.5-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
+[![TypeScript 5.9](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-19-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Nginx](https://img.shields.io/badge/Nginx-Reverse_Proxy-009639?style=for-the-badge&logo=nginx&logoColor=white)](https://nginx.org/)
+[![Nginx HTTPS](https://img.shields.io/badge/Nginx-HTTPS_Proxy-009639?style=for-the-badge&logo=nginx&logoColor=white)](https://nginx.org/)
 
 </div>
 
@@ -37,9 +37,6 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 | **Frontend** | Vue 3 (Composition API + `<script setup>`), TypeScript, Vite 7, Tailwind CSS, Vue Router, Axios |
 | **Backend** | C# / .NET 10 Web API (RESTful), Entity Framework Core 10, Npgsql, Arquitectura por Features (Thin Controllers + Services) |
 | **Base de Datos** | PostgreSQL 19 — Normalización 3FN, vistas analíticas (`vw_*`), particionamiento declarativo (`AuditLog`) y triggers PL/pgSQL |
-| **Infraestructura** | Docker & Docker Compose, Nginx con **HTTPS (TLS 1.2/1.3)** sobre Debian 13 (proxy inverso + SPA), red interna aislada para BD, volúmenes persistentes `postgres_data` y `backups_data`, y zona horaria `America/Monterrey` |
-
----
 
 ## 🏗️ Arquitectura y Diagramas
 
@@ -61,26 +58,6 @@ flowchart LR
     Nginx -->|Sirve SPA| Front
     Nginx -->|Proxy /api/* y /auth/remote-login| Api
     Front -->|Axios REST JSON| Nginx
-    Api -->|EF Core 10 / Npgsql + pg_dump/psql| Db
-    Db --- Vol
-    Api -->|Canje sesión y consulta usuarios| Auth
-```
-
-### 2. Modelo Entidad-Relación (3FN)
-
-```mermaid
-erDiagram
-    BookStatus ||--o{ Book : "clasifica"
-    Shelf ||--o{ Book : "ubica"
-    Book ||--o{ Book_Author : "escrito_por"
-    Author ||--o{ Book_Author : "participa_en"
-    Book ||--o{ Book_Topic : "trata_sobre"
-    Topic ||--o{ Book_Topic : "agrupa"
-    Book ||--o{ Loan : "se_presta_en"
-    Role ||--o{ user_access : "asigna"
-    Service ||--o{ Visit : "motiva"
-    Major ||--o{ Visit : "carrera_opcional"
-    LOGINCONTROL ||..o{ user_access : "autoriza_correo"
     LOGINCONTROL ||..o{ Loan : "solicita"
     LOGINCONTROL ||..o{ Visit : "registra_bibliotecario"
     LOGINCONTROL ||..o{ AuditLog : "ejecuta_accion"
@@ -132,6 +109,13 @@ erDiagram
         varchar name UK
         varchar description
         bit idstatus
+    }
+
+    Role {
+        int id PK
+        varchar name UK
+        varchar description
+        bit idStatus
     }
 
     user_access {
@@ -191,6 +175,21 @@ erDiagram
         varchar actor_email
         varchar db_user
         timestamp operation_date
+        jsonb old_data
+        jsonb new_data
+    }
+
+    AuditLog {
+        bigint id PK
+        varchar table_name
+        int record_id
+        varchar operation
+        int institutional_user_id
+        varchar actor_id
+        varchar actor_name
+        varchar actor_email
+        varchar db_user
+        timestamp operation_date PK
         jsonb old_data
         jsonb new_data
     }
