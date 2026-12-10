@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Respaldo Completo Automatizado (Full Backup) — PostgreSQL 17.4
+# Respaldo Completo Automatizado (Full Backup) — PostgreSQL 19
 # Asignatura: Tópicos de Base de Datos (IFF-1026) — TecNM Campus Monclova
 # ==============================================================================
 set -euo pipefail

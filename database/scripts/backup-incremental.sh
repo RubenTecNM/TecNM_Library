@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Respaldo Incremental / Archivado WAL (Write-Ahead Logging) — PostgreSQL 17.4
+# Respaldo Incremental / Basebackup con WAL (Write-Ahead Logging) — PostgreSQL 19
+# Nota: genera un basebackup físico con los segmentos WAL hasta el momento de la
+# copia (recuperación a un punto en el tiempo si el archivado continuo está activo).
 # Asignatura: Tópicos de Base de Datos (IFF-1026) — TecNM Campus Monclova
 # ==============================================================================
 set -euo pipefail
