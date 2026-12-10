@@ -2,21 +2,34 @@ name: ${COMPOSE_PROJECT_NAME:-tecnm-library}
 
 services:
   db:
-    image: postgres:17.4
+    image: postgres:19
     container_name: tecnm-library-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env}
       POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER en .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
       TZ: America/Monterrey
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "hot_standby=on"
+      - "-c"
+      - "max_wal_senders=10"
+      - "-c"
+      - "max_replication_slots=10"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
       - ./database.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-    ports:
-      - "5433:5432"
+    # Sin puertos publicados: solo accesible vía red interna desde backend.
     networks:
       - internal_network
-      - public_network
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
@@ -43,13 +56,17 @@ services:
       TZ: America/Monterrey
     volumes:
       - backups_data:/backups
-    ports:
-      - "${TECNM_BACKEND_PORT:-6060}:6060"
+    # Sin puerto publicado al host: solo Nginx (6050) es la entrada pública.
     expose:
       - "6060"
     networks:
       - internal_network
       - public_network
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
     depends_on:
       db:
         condition: service_healthy
@@ -67,6 +84,11 @@ services:
       - ./.docker/certs:/https:ro
     networks:
       - public_network
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
     depends_on:
       backend:
         condition: service_started
