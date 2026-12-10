@@ -343,6 +343,18 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             return (null, "Ejemplar no encontrado.", true, false);
         }
 
+        // Un ejemplar ya disponible no regresa a En catálogo (estatus de recién llegados),
+        // y uno en baja solo se reactiva a Disponible o En reparación.
+        if (book.StatusId == 1 && req.StatusId == 5)
+        {
+            return (null, "Un ejemplar disponible no puede pasar a En catálogo. Ese estatus es para ejemplares recién llegados.", false, true);
+        }
+
+        if (book.StatusId == 4 && req.StatusId == 5)
+        {
+            return (null, "Un ejemplar en proceso de baja solo puede reactivarse a Disponible o En reparación.", false, true);
+        }
+
         if (string.IsNullOrWhiteSpace(req.Title))
         {
             return (null, "El título es obligatorio.", false, false);
@@ -456,7 +468,19 @@ public sealed class BookService(TecNMDbContext db) : IBookService
 
         if (newStatusId == 2)
         {
-            return (false, "Para prestar un ejemplar usa el m�dulo de Circulaci�n y Pr�stamos.", false, true);
+            return (false, "Para prestar un ejemplar usa el módulo de Circulación y Préstamos.", false, true);
+        }
+
+        // Un ejemplar ya disponible no regresa a En catálogo (estatus de recién llegados),
+        // y uno en baja solo se reactiva a Disponible o En reparación.
+        if (book.StatusId == 1 && newStatusId == 5)
+        {
+            return (false, "Un ejemplar disponible no puede pasar a En catálogo. Ese estatus es para ejemplares recién llegados.", false, true);
+        }
+
+        if (book.StatusId == 4 && newStatusId == 5)
+        {
+            return (false, "Un ejemplar en proceso de baja solo puede reactivarse a Disponible o En reparación.", false, true);
         }
 
         book.StatusId = newStatusId;

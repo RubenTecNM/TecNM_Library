@@ -1,5 +1,6 @@
 using System.Collections;
 using Microsoft.EntityFrameworkCore;
+using TecNM.Api.Features.Audit;
 using TecNM.Api.Features.Books;
 
 namespace TecNM.Api.Data;
@@ -13,6 +14,7 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<UserAccess> UserAccesses => Set<UserAccess>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<Loan> Loans => Set<Loan>();
     public DbSet<BookAuthor> BookAuthors => Set<BookAuthor>();
     public DbSet<BookTopic> BookTopics => Set<BookTopic>();
@@ -98,6 +100,25 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
 
             ConfigureAuditFields(entity);
             entity.HasQueryFilter(e => e.IdStatus);
+        });
+
+        // AuditLog (tabla particionada gestionada por database.sql; mapeo de solo lectura)
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.HasNoKey();
+            entity.ToTable("auditlog");
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.TableName).HasColumnName("table_name").HasMaxLength(60);
+            entity.Property(e => e.RecordId).HasColumnName("record_id");
+            entity.Property(e => e.Operation).HasColumnName("operation").HasMaxLength(15);
+            entity.Property(e => e.InstitutionalUserId).HasColumnName("institutional_user_id");
+            entity.Property(e => e.ActorId).HasColumnName("actor_id").HasMaxLength(80);
+            entity.Property(e => e.ActorName).HasColumnName("actor_name").HasMaxLength(200);
+            entity.Property(e => e.ActorEmail).HasColumnName("actor_email").HasMaxLength(200);
+            entity.Property(e => e.DbUser).HasColumnName("db_user").HasMaxLength(60);
+            entity.Property(e => e.OperationDate).HasColumnName("operation_date");
+            entity.Property(e => e.OldData).HasColumnName("old_data").HasColumnType("jsonb");
+            entity.Property(e => e.NewData).HasColumnName("new_data").HasColumnType("jsonb");
         });
 
         // Book

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using TecNM.Api.Core.Identity;
@@ -8,6 +9,8 @@ using TecNM.Api.Features.Backups;
 using TecNM.Api.Features.Books;
 using TecNM.Api.Features.Circulation;
 using TecNM.Api.Features.Dashboard;
+using TecNM.Api.Features.Audit;
+using TecNM.Api.Features.Reports;
 
 const string FrontendCors = "Frontend";
 
@@ -88,13 +91,25 @@ builder.Services
     .AddScheme<AuthenticationSchemeOptions, SessionBearerAuthenticationHandler>(
         SessionBearerAuthenticationHandler.SchemeName,
         null);
-builder.Services.AddAuthorization();
-builder.Services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddAuthorization(options =>
+{
+    // Denegar por defecto: todo endpoint exige sesión salvo [AllowAnonymous] explícito (ver specs/authorization.spec.md).
+    options.FallbackPolicy = new AuthorizationPolicyBuilder(SessionBearerAuthenticationHandler.SchemeName)
+        .RequireAuthenticatedUser()
+        .Build();
+});
+builder.Services.AddDbContext<TecNMDbContext>((serviceProvider, options) =>
+    options.UseNpgsql(connectionString)
+        .AddInterceptors(serviceProvider.GetRequiredService<AuditActorTransactionInterceptor>()));
 builder.Services.AddScoped<IBookService, BookService>();
 builder.Services.AddScoped<ICirculationService, CirculationService>();
 builder.Services.AddScoped<IBooksService, BooksService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
+builder.Services.AddScoped<IReportsService, ReportsService>();
+builder.Services.AddScoped<IAuditService, AuditService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<AuditActorTransactionInterceptor>();
 builder.Services.AddSingleton<BackupService>();
 builder.Services.AddHostedService<BackupSchedulerService>();
 builder.Services.AddCors(options => options.AddPolicy(FrontendCors, policy =>
@@ -109,7 +124,10 @@ if (!app.Environment.IsDevelopment())
 app.UseCors(FrontendCors);
 app.UseSwagger();
 app.UseSwaggerUI();
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+app.UseAuthentication();
+app.UseMiddleware<AuditActorMiddleware>();
+app.UseAuthorization();
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapControllers();
 
 app.Run();

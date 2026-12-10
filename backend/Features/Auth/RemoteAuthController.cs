@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace TecNM.Api.Features.Auth;
@@ -49,6 +50,7 @@ public sealed class RemoteAuthController(
     public const string StateCookieName = "library_module_state";
     public const string SessionCookieName = "library_session";
 
+    [AllowAnonymous]
     [HttpGet("/auth/remote-login")]
     public async Task<IActionResult> RemoteLogin([FromQuery] string? ticket, [FromQuery] string? code, [FromQuery] string? state, CancellationToken ct)
     {
@@ -102,6 +104,7 @@ public sealed class RemoteAuthController(
         return Redirect("/?session=error");
     }
 
+    [AllowAnonymous]
     [HttpGet("/api/auth/me")]
     public IActionResult Me()
     {
@@ -120,6 +123,7 @@ public sealed class RemoteAuthController(
         });
     }
 
+    [AllowAnonymous]
     [HttpPost("/api/auth/logout")]
     public IActionResult Logout()
     {
