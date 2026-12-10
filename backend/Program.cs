@@ -101,7 +101,9 @@ builder.Services.AddAuthorization(options =>
 });
 builder.Services.AddDbContext<TecNMDbContext>((serviceProvider, options) =>
     options.UseNpgsql(connectionString)
-        .AddInterceptors(serviceProvider.GetRequiredService<AuditActorTransactionInterceptor>()));
+        .AddInterceptors(
+            serviceProvider.GetRequiredService<AuditActorTransactionInterceptor>(),
+            serviceProvider.GetRequiredService<AuditStampInterceptor>()));
 builder.Services.AddSignalR();
 builder.Services.AddScoped<IBookService, BookService>();
 builder.Services.AddScoped<ICirculationService, CirculationService>();
@@ -112,6 +114,7 @@ builder.Services.AddScoped<IReportsService, ReportsService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<AuditActorTransactionInterceptor>();
+builder.Services.AddSingleton<AuditStampInterceptor>();
 builder.Services.AddSingleton<BackupService>();
 builder.Services.AddHostedService<BackupSchedulerService>();
 builder.Services.AddCors(options => options.AddPolicy(FrontendCors, policy =>
