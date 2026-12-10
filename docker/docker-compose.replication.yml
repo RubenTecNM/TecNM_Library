@@ -8,6 +8,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env}
       POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER en .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      REPLICATION_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
     command:
       - "postgres"
       - "-c"
@@ -23,6 +24,7 @@ services:
     volumes:
       - postgres_master_data:/var/lib/postgresql
       - ../database.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./replication/01-replication-user.sh:/docker-entrypoint-initdb.d/02-replication.sh:ro
     networks:
       - internal_network
     healthcheck:
@@ -40,12 +42,15 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER en .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
       PGPASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      REPLICA_PRIMARY_HOST: db_master
+    entrypoint: ["/bin/bash", "/usr/local/bin/replica-entrypoint.sh"]
     command:
       - "postgres"
       - "-c"
       - "hot_standby=on"
     volumes:
       - postgres_replica_data:/var/lib/postgresql
+      - ./replication/replica-entrypoint.sh:/usr/local/bin/replica-entrypoint.sh:ro
     networks:
       - internal_network
     depends_on:

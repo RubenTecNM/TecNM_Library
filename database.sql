@@ -1,6 +1,11 @@
 -- ============================================================================
 -- Sistema de Biblioteca del TecNM Campus Monclova
 -- Script de Creación y Población de Base de Datos PostgreSQL
+-- Orden: (A) DROP en orden inverso, (B) CREATE TABLE 1-13 en orden de dependencias,
+--        (C) INSERTS 1-12 en el mismo orden (obligatorios: Topic, Book, Major, user_access),
+--        (D) AuditLog particionada + triggers 13 tablas, (E) vistas analíticas.
+-- Solo se ejecuta en volumen nuevo; en volúmenes existentes aplicar
+-- database/scripts/apply-audit-history.sql y database/scripts/seed-required.sql.
 -- ============================================================================
 
 -- Eliminar vistas, triggers y tablas en orden inverso si ya existen para evitar conflictos de FK
@@ -238,7 +243,7 @@ CREATE TABLE Service (
 );
 
 -- ----------------------------------------------------------------------------
--- 11.5. Tabla: Major (Catálogo de Carreras TecNM Campus Monclova)
+-- 12. Tabla: Major (Catálogo de Carreras TecNM Campus Monclova)
 -- ----------------------------------------------------------------------------
 CREATE TABLE Major (
     id SERIAL PRIMARY KEY,
@@ -254,7 +259,7 @@ CREATE TABLE Major (
 );
 
 -- ----------------------------------------------------------------------------
--- 12. Tabla: Visit (Registro de Visitas / Uso de Servicios)
+-- 13. Tabla: Visit (Registro de Visitas / Uso de Servicios)
 -- ----------------------------------------------------------------------------
 CREATE TABLE Visit (
     id SERIAL PRIMARY KEY,
@@ -336,9 +341,22 @@ INSERT INTO Topic (id, name, idUserCreate, dateCreate, idStatus) VALUES
 (11, 'Psicología y Desarrollo', 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('Topic_id_seq', (SELECT MAX(id) FROM Topic));
 
--- 4. Autores (Author) — Se puebla automáticamente a partir de los libros reales del catálogo (ver paso 6)
+-- 4. Catálogo de Roles del Módulo de Biblioteca (Role)
+INSERT INTO Role (id, name, description, idUserCreate, dateCreate, idStatus) VALUES
+(1, 'Admin', 'Gestión total del sistema de biblioteca, catálogos, roles y reportes', 1, CURRENT_TIMESTAMP, B'1'),
+(2, 'Bibliotecario', 'Gestión operativa de acervo, préstamos, devoluciones y registro de visitas', 1, CURRENT_TIMESTAMP, B'1'),
+(3, 'Lector', 'Consulta de catálogo e historial propio de préstamos y visitas', 1, CURRENT_TIMESTAMP, B'1');
+SELECT setval('Role_id_seq', (SELECT MAX(id) FROM Role));
 
--- 5. Libros de acervo universitario (Book)
+-- 5. Accesos por correo institucional (user_access)
+--    Admin y Bibliotecario se autorizan aquí; el resto de correos son Lector por defecto.
+INSERT INTO user_access (email, role_id, idUserCreate, dateCreate, idStatus) VALUES
+('i23050333@monclova.tecnm.mx', 1, 1, CURRENT_TIMESTAMP, B'1'),
+('i23050353@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1')
+ON CONFLICT (email) DO NOTHING;
+
+-- 6. Libros de acervo universitario (Book)
+--    Nota: Author (paso 7) se genera después, a partir de estos libros.
 INSERT INTO Book (title, note, author, folio, dewey, cutter, status_id, shelf_id, idUserCreate, dateCreate, idStatus) VALUES
 ('Diccionario de Informática', NULL, 'Cultural, S. A.', '69', 'C004', 'D545', 1, 7, 1, CURRENT_TIMESTAMP, B'1'),
 ('Enciclopedia Universal Diana', NULL, NULL, '5000', 'C030', 'E56', 1, 7, 1, CURRENT_TIMESTAMP, B'1'),
@@ -479,9 +497,7 @@ INSERT INTO Book (title, note, author, folio, dewey, cutter, status_id, shelf_id
 ('Marco Juridico del Acuerdo Educativo Nacional', NULL, 'SEP', '5001', 'C004.6730', 'S/C', 1, 11, 1, CURRENT_TIMESTAMP, B'1'),
 ('Nuevos Escenarios Educativos', NULL, 'Ruth Harf, Delia Azzerboni, Sandra Sánchez y Néstor Zorzoli', '5002', 'C004.6731', 'S/C', 1, 11, 1, CURRENT_TIMESTAMP, B'1'),
 ('Diccionario de Sinónimos y Antónimos', NULL, 'Larousse', '5003', 'C004.6732', 'S/C', 1, 11, 1, CURRENT_TIMESTAMP, B'1'),
-('Diccionario Enciclopédico', NULL, NULL, '5004', 'C004.6733', 'S/C', 1, 11, 1, CURRENT_TIMESTAMP, B'1');
-
-INSERT INTO Book (title, note, author, folio, dewey, cutter, status_id, shelf_id, idUserCreate, dateCreate, idStatus) VALUES
+('Diccionario Enciclopédico', NULL, NULL, '5004', 'C004.6733', 'S/C', 1, 11, 1, CURRENT_TIMESTAMP, B'1'),
 ('Lecciones de Electricidad', NULL, 'J. Ney / G. Louis', '1932', '333.7932', 'N568L', 2, 6, 1, CURRENT_TIMESTAMP, B'1'),
 ('Programación TRANSACT', NULL, 'Manuel Torres', '4346', '005.133', 'T636s', 2, 1, 1, CURRENT_TIMESTAMP, B'1'),
 ('Aprenda Programación Microsoft SQL', NULL, 'Rebeca M. Riordan', '5005', '005.74', 'R56', 2, 1, 1, CURRENT_TIMESTAMP, B'1'),
@@ -514,7 +530,7 @@ WHERE status_id = 2
     WHERE l.book_id = Book.id AND l.returndate IS NULL AND l.idstatus = B'1'
   );
 
--- 6. Catálogo de Autores (Author) y Relaciones N:M (Book_Author) generados desde los 162 libros reales
+-- 7. Catálogo de Autores (Author) generado desde los libros reales del paso 6
 INSERT INTO Author (name, lastName, idUserCreate, dateCreate, idStatus)
 SELECT
     CASE
@@ -537,6 +553,7 @@ FROM (
     ORDER BY clean_author
 ) AS distinct_authors;
 
+-- 8. Relaciones N:M Book_Author (libro ↔ autor)
 INSERT INTO Book_Author (book_id, author_id, idUserCreate, dateCreate, idStatus)
 SELECT
     b.id,
@@ -555,7 +572,7 @@ INNER JOIN Author a
 WHERE b.author IS NOT NULL AND btrim(b.author) <> ''
 ON CONFLICT (book_id, author_id) DO NOTHING;
 
--- 7. Relaciones N:M Book_Topic (Asignación de temas para todos los libros del catálogo)
+-- 9. Relaciones N:M Book_Topic (Asignación de temas para todos los libros del catálogo)
 INSERT INTO Book_Topic (book_id, topic_id, idUserCreate, dateCreate, idStatus)
 SELECT
     b.id,
@@ -578,24 +595,7 @@ SELECT
 FROM Book b
 ON CONFLICT (book_id, topic_id) DO NOTHING;
 
--- 8. Catálogo de Roles del Módulo de Biblioteca (Role)
-INSERT INTO Role (id, name, description, idUserCreate, dateCreate, idStatus) VALUES
-(1, 'Admin', 'Gestión total del sistema de biblioteca, catálogos, roles y reportes', 1, CURRENT_TIMESTAMP, B'1'),
-(2, 'Bibliotecario', 'Gestión operativa de acervo, préstamos, devoluciones y registro de visitas', 1, CURRENT_TIMESTAMP, B'1'),
-(3, 'Lector', 'Consulta de catálogo e historial propio de préstamos y visitas', 1, CURRENT_TIMESTAMP, B'1');
-SELECT setval('Role_id_seq', (SELECT MAX(id) FROM Role));
-
--- 9. Accesos por correo institucional (user_access)
---    Admin y Bibliotecario se autorizan aquí; el resto de correos son Lector por defecto.
-INSERT INTO user_access (email, role_id, idUserCreate, dateCreate, idStatus) VALUES
-('i23050333@monclova.tecnm.mx', 1, 1, CURRENT_TIMESTAMP, B'1'),
-('i23050353@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1')
-ON CONFLICT (email) DO NOTHING;
-
--- 10. Préstamos (Loan): se generan en tiempo de ejecución al canjear usuarios reales de LoginControl.
-
-
--- 11. Catálogo de Servicios de Biblioteca (Service)
+-- 10. Catálogo de Servicios de Biblioteca (Service)
 INSERT INTO Service (id, name, description, idUserCreate, dateCreate, idStatus) VALUES
 (1, 'Presencial', 'Consulta o estudio presencial en sala de biblioteca', 1, CURRENT_TIMESTAMP, B'1'),
 (2, 'Virtual', 'Uso de biblioteca digital o equipo de cómputo', 1, CURRENT_TIMESTAMP, B'1'),
@@ -605,7 +605,7 @@ INSERT INTO Service (id, name, description, idUserCreate, dateCreate, idStatus) 
 (6, 'Otra', 'Otro servicio o motivo de visita a biblioteca', 1, CURRENT_TIMESTAMP, B'1');
 SELECT setval('Service_id_seq', (SELECT MAX(id) FROM Service));
 
--- 11.5. Catálogo de Carreras (Major)
+-- 11. Catálogo de Carreras (Major)
 INSERT INTO Major (id, name, idUserCreate, dateCreate, idStatus) VALUES
 (1, 'Ing. Informática', 1, CURRENT_TIMESTAMP, B'1'),
 (2, 'Ing. en Gestión Empresarial', 1, CURRENT_TIMESTAMP, B'1'),

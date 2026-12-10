@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.SignalR;
+using TecNM.Api.Core.Realtime;
 using Microsoft.AspNetCore.Mvc;
 
 namespace TecNM.Api.Features.Attendance;
@@ -7,8 +9,12 @@ namespace TecNM.Api.Features.Attendance;
 [ApiController]
 [Authorize(Roles = "Bibliotecario")]
 [Route("api/[controller]")]
-public sealed class AttendanceController(IAttendanceService attendanceService) : ControllerBase
+public sealed class AttendanceController(IAttendanceService attendanceService, IHubContext<LibraryHub> hubContext) : ControllerBase
 {
+    private async Task NotifyAttendanceAsync(string message, int? visitId = null)
+    {
+        await hubContext.Clients.All.SendAsync("attendanceUpdated", new { message, visitId });
+    }
     [HttpGet("majors")]
     public async Task<ActionResult<IReadOnlyList<MajorDto>>> GetMajors(
         CancellationToken cancellationToken = default)
@@ -43,6 +49,7 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
             return StatusCode(statusCode, new { message = errorMessage ?? "No se pudo registrar la visita." });
         }
 
+        await NotifyAttendanceAsync($"Se registró una visita de {visit.VisitorName}.", visit.Id);
         return StatusCode(statusCode, visit);
     }
 
@@ -67,6 +74,7 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
             return StatusCode(statusCode, new { message = errorMessage ?? "No se pudo actualizar la visita." });
         }
 
+        await NotifyAttendanceAsync($"Se actualizó la visita {id}.", id);
         return Ok(visit);
     }
 
@@ -79,6 +87,7 @@ public sealed class AttendanceController(IAttendanceService attendanceService) :
             return NotFound(new { message = "Registro de visita no encontrado." });
         }
 
+        await NotifyAttendanceAsync($"Se anuló el registro de visita {id}.", id);
         return Ok(new { message = "Registro de visita anulado correctamente." });
     }
 

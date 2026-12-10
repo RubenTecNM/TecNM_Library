@@ -14,6 +14,10 @@
 - Se mantienen los bloqueos existentes: un ejemplar **prestado** no puede
   cambiar de estado ni darse de baja desde Inventario, y el destino
   **Prestado** nunca se fija manualmente (solo vía Circulación).
+- **Copias del mismo libro:** ISBN, Dewey, Cutter, título, autor, estante y
+  demás datos bibliográficos pueden repetirse entre ejemplares (otra copia
+  del mismo libro). El **único campo único es el folio**, que el sistema
+  asigna o valida sin duplicados.
 - Un ejemplar **Disponible** no puede pasar a **En catálogo** (estatus de
   ejemplares recién llegados): la opción no aparece en Cambiar Estado ni en
   Editar Ficha, y el backend rechaza el cambio. En catálogo sigue disponible
