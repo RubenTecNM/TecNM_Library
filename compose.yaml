@@ -22,9 +22,12 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql
       - ./database.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-    # Sin puertos publicados: solo accesible vía red interna desde backend.
+    # Puerto solo en loopback del host (pgAdmin local); no expuesto a la red/LAN.
+    ports:
+      - "127.0.0.1:5433:5432"
     networks:
       - internal_network
+      - public_network
     deploy:
       resources:
         limits:
