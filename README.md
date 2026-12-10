@@ -46,20 +46,39 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 
 ```mermaid
 flowchart LR
-    User["👤 Usuario / Bibliotecario / Admin<br/>Navegador Web"]
-    Nginx["🌐 Nginx Proxy HTTPS + SPA<br/>https://localhost:6050"]
-    Front["⚡ Vue 3 + TypeScript<br/>(Inventario, Préstamos, Asistencia,<br/>Dashboard, Admin, Respaldos)"]
-    Api["⚙️ Backend .NET 10 API<br/>backend:6060/api/*"]
-    Db[("🐘 PostgreSQL 19<br/>db:5432 (Red Interna)")]
-    Vol[("💾 Volúmenes Persistentes<br/>postgres_data + backups_data")]
-    Auth["🔐 TecNM_LoginControl<br/>Autenticación y Padrón Remoto"]
+    User["👤 Usuario / Bibliotecario / Admin<br/>Navegador Web (Vue 3 SPA)"]
+    Nginx["🌐 Nginx Proxy HTTPS<br/>https://localhost:6050<br/>TLS 1.2/1.3 · ./.docker/certs"]
+    Api["⚙️ Backend .NET 10 API<br/>backend:6060<br/>EF Core 10 · pg_dump / psql"]
+    Db[("🐘 PostgreSQL 19<br/>db:5432 - Red Interna")]
+    VolDb[("💾 Volumen<br/>postgres_data")]
+    VolBak[("💾 Volumen<br/>backups_data - /backups")]
+    Auth["🔐 TecNM_LoginControl<br/>Canje de Sesión y Directorio"]
 
-    User -->|HTTPS TLS 1.2/1.3| Nginx
-    Nginx -->|Sirve SPA| Front
-    Nginx -->|Proxy /api/* y /auth/remote-login| Api
-    Front -->|Axios REST JSON| Nginx
-    LOGINCONTROL ||..o{ Loan : "solicita"
-    LOGINCONTROL ||..o{ Visit : "registra_bibliotecario"
+    User -->|HTTPS /api/*, /auth/remote-login y SPA| Nginx
+    Nginx -->|Proxy HTTP interno :6060| Api
+    Api -->|EF Core 10 / Npgsql + pg_dump/psql| Db
+    Db --- VolDb
+    Api --- VolBak
+    Api -->|POST exchange + GET users| Auth
+```
+
+### 2. Modelo Entidad-Relación (3FN)
+
+```mermaid
+erDiagram
+    BookStatus ||--o{ Book : "clasifica"
+    Shelf ||--o{ Book : "ubica"
+    Book ||--o{ Book_Author : "escrito_por"
+    Author ||--o{ Book_Author : "participa_en"
+    Book ||--o{ Book_Topic : "trata_sobre"
+    Topic ||--o{ Book_Topic : "agrupa"
+    Book ||--o{ Loan : "se_presta_en"
+    Role ||--o{ user_access : "asigna"
+    Service ||--o{ Visit : "motiva"
+    Major ||--o{ Visit : "carrera_opcional"
+    LOGINCONTROL ||..o{ user_access : "autoriza_correo"
+    LOGINCONTROL ||..o{ Loan : "solicita_uuid"
+    LOGINCONTROL ||..o{ Visit : "bibliotecario_uuid"
     LOGINCONTROL ||..o{ AuditLog : "ejecuta_accion"
 
     BookStatus {
@@ -71,9 +90,9 @@ flowchart LR
     Shelf {
         int id PK
         varchar name
-        int estante_number
-        int column_number
-        int level_number
+        int estante_number UK
+        int column_number UK
+        int level_number UK
         bit idstatus
     }
 
@@ -109,13 +128,6 @@ flowchart LR
         varchar name UK
         varchar description
         bit idstatus
-    }
-
-    Role {
-        int id PK
-        varchar name UK
-        varchar description
-        bit idStatus
     }
 
     user_access {
@@ -162,21 +174,6 @@ flowchart LR
         varchar shift
         text notes
         bit idstatus
-    }
-
-    AuditLog {
-        bigint id PK
-        varchar table_name
-        int record_id
-        varchar operation
-        int institutional_user_id
-        varchar actor_id
-        varchar actor_name
-        varchar actor_email
-        varchar db_user
-        timestamp operation_date
-        jsonb old_data
-        jsonb new_data
     }
 
     AuditLog {
