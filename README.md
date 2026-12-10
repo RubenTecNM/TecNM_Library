@@ -6,12 +6,12 @@
 
 Sistema web institucional para el control integral del acervo bibliográfico, circulación de préstamos, registro diario de asistencias y analítica ejecutiva en tiempo real.
 
-[![Vue 3](https://img.shields.io/badge/Vue-3.5-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vue 3.5](https://img.shields.io/badge/Vue-3.5-4FC08D?style=for-the-badge&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
+[![TypeScript 5.9](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17.4-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Nginx](https://img.shields.io/badge/Nginx-Reverse_Proxy-009639?style=for-the-badge&logo=nginx&logoColor=white)](https://nginx.org/)
+[![Nginx HTTPS](https://img.shields.io/badge/Nginx-HTTPS_Proxy-009639?style=for-the-badge&logo=nginx&logoColor=white)](https://nginx.org/)
 
 </div>
 
@@ -34,9 +34,9 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 
 | Capa | Tecnologías |
 | :--- | :--- |
-| **Frontend** | Vue 3 (Composition API + `<script setup>`), TypeScript, Vite 7, Tailwind CSS, Vue Router, Axios |
-| **Backend** | C# / .NET 10 Web API (RESTful), Entity Framework Core 10, Npgsql, Arquitectura por Features (Thin Controllers + Services) |
-| **Base de Datos** | PostgreSQL 17.4 — Normalización 3FN, vistas analíticas (`vw_*`), particionamiento declarativo (`AuditLog`) y triggers PL/pgSQL |
+| **Frontend** | Vue 3.5 (Composition API + `<script setup>`), TypeScript 5.9, Vite 7, Tailwind CSS, Vue Router 4, Axios |
+| **Backend** | C# / .NET 10 Web API (RESTful), Entity Framework Core 10, Npgsql 10, Arquitectura por Features (Thin Controllers + Services) |
+| **Base de Datos** | PostgreSQL 19 — Normalización 3FN, vistas analíticas (`vw_*`), particionamiento declarativo (`AuditLog`) y triggers PL/pgSQL en las 13 tablas |
 | **Infraestructura** | Docker & Docker Compose, Nginx con **HTTPS (TLS 1.2/1.3)** sobre Debian 13 (proxy inverso + SPA), red interna aislada para BD, volúmenes persistentes `postgres_data` y `backups_data`, y zona horaria `America/Monterrey` |
 
 ---
@@ -53,7 +53,7 @@ flowchart LR
     Nginx["🌐 Nginx Proxy HTTPS + SPA<br/>https://localhost:6050"]
     Front["⚡ Vue 3 + TypeScript<br/>(Inventario, Préstamos, Asistencia,<br/>Dashboard, Admin, Respaldos)"]
     Api["⚙️ Backend .NET 10 API<br/>backend:6060/api/*"]
-    Db[("🐘 PostgreSQL 17.4<br/>db:5432 (Red Interna)")]
+    Db[("🐘 PostgreSQL 19<br/>db:5432 (Red Interna)")]
     Vol[("💾 Volúmenes Persistentes<br/>postgres_data + backups_data")]
     Auth["🔐 TecNM_LoginControl<br/>Autenticación y Padrón Remoto"]
 
@@ -185,16 +185,23 @@ Crea tu archivo `.env` en la raíz a partir de la plantilla `.env.example` (el a
 Copy-Item .env.example .env
 ```
 
-Edita `.env` con tus credenciales locales de PostgreSQL:
+Edita `.env` con tus credenciales locales de PostgreSQL y la integración con `TecNM_LoginControl`:
 
 ```env
 COMPOSE_PROJECT_NAME=tecnm-library
-POSTGRES_DB=tecnm_library
-POSTGRES_USER=tecnm_user
-POSTGRES_PASSWORD=TuPasswordSeguro2026!
 TECNM_FRONTEND_PORT=6050
 TECNM_BACKEND_PORT=6060
-CORS_ALLOWED_ORIGINS=http://localhost:6050,http://127.0.0.1:6050
+POSTGRES_DB=tecnm_library
+POSTGRES_USER=tecnm_admin
+POSTGRES_PASSWORD=TuPasswordSeguro2026!
+ASPNETCORE_ENVIRONMENT=Development
+CORS_ALLOWED_ORIGINS=https://localhost:6050,http://localhost:6050,http://127.0.0.1:6050
+
+# Integración con TecNM_LoginControl
+MODULE_ACCESS_MODULE_ID=00000000-0000-0000-0000-000000000000
+MODULE_ACCESS_API_KEY=<clave-hex-64-caracteres>
+MODULE_ACCESS_EXCHANGE_URL=https://host.docker.internal:5173/api/modules/exchange
+MODULE_ACCESS_AUTHORIZE_URL=https://localhost:5173/api/modules/authorize
 ```
 
 ### 3. Levantar el stack con Docker Compose
@@ -286,7 +293,7 @@ TecNM_Library/
 | **1.2** | [1.2_Catalogo_Servicios_SLA.md](docs/1.2_Catalogo_Servicios_SLA.md) | Ficha de servicio institucional, Uptime 99%, RPO/RTO y dependencias críticas (`TecNM_LoginControl`). |
 | **1.3** | [1.3_Gobernanza_Riesgos_Incidentes.md](docs/1.3_Gobernanza_Riesgos_Incidentes.md) | Matriz de riesgos, categorización de incidentes P1–P4 y procedimiento de soporte. |
 | **1.4** | [1.4_Gestion_Cambio_Liberacion.md](docs/1.4_Gestion_Cambio_Liberacion.md) | Plan de liberación sin interrupción operativa, *smoke tests*, rollback e índice de `/docs`. |
-| **Backups** | [COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md) | Respaldos `.sql.gz`, volumen `backups_data` y restauración atómica en PostgreSQL. |
+| **Backups** | [COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md) | Respaldos `.sql.gz`, volumen `backups_data` y restauración atómica en PostgreSQL 19. |
 
 ---
 
