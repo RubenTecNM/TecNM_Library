@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using TecNM.Api.Core.Identity;
+using TecNM.Api.Core.Realtime;
 using TecNM.Api.Data;
 using TecNM.Api.Features.Attendance;
 using TecNM.Api.Features.Backups;
@@ -101,6 +102,7 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddDbContext<TecNMDbContext>((serviceProvider, options) =>
     options.UseNpgsql(connectionString)
         .AddInterceptors(serviceProvider.GetRequiredService<AuditActorTransactionInterceptor>()));
+builder.Services.AddSignalR();
 builder.Services.AddScoped<IBookService, BookService>();
 builder.Services.AddScoped<ICirculationService, CirculationService>();
 builder.Services.AddScoped<IBooksService, BooksService>();
@@ -128,6 +130,7 @@ app.UseAuthentication();
 app.UseMiddleware<AuditActorMiddleware>();
 app.UseAuthorization();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+app.MapHub<LibraryHub>("/hubs/library");
 app.MapControllers();
 
 app.Run();

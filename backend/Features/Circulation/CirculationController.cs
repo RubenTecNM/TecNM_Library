@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using TecNM.Api.Core.Realtime;
 
 namespace TecNM.Api.Features.Circulation;
 
@@ -7,8 +9,13 @@ namespace TecNM.Api.Features.Circulation;
 [Authorize(Roles = "Bibliotecario")]
 [Route("api/[controller]")]
 public sealed class CirculationController(
-    ICirculationService circulationService) : ControllerBase
+    ICirculationService circulationService,
+    IHubContext<LibraryHub> hubContext) : ControllerBase
 {
+    private async Task NotifyCirculationAsync(string message, int? loanId = null)
+    {
+        await hubContext.Clients.All.SendAsync("circulationUpdated", new { message, loanId });
+    }
     [HttpGet("students")]
     public async Task<ActionResult<StudentDataDto>> SearchBorrower([FromQuery] string query)
     {
@@ -65,6 +72,7 @@ public sealed class CirculationController(
                 : BadRequest(new { message = error });
         }
 
+        await NotifyCirculationAsync($"Se registró un nuevo préstamo (folio {loan!.LoanFolio}).", loan.Id);
         return Ok(loan);
     }
 
@@ -86,6 +94,7 @@ public sealed class CirculationController(
             return BadRequest(new { message = error });
         }
 
+        await NotifyCirculationAsync($"Se registró la devolución del préstamo {id}.", id);
         return Ok(loan);
     }
 
@@ -103,6 +112,7 @@ public sealed class CirculationController(
             return BadRequest(new { message = error });
         }
 
+        await NotifyCirculationAsync($"Se renovó el préstamo {id}.", id);
         return Ok(loan);
     }
 }

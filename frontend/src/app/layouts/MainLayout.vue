@@ -5,6 +5,7 @@ import ThemeToggleButton from '../../shared/components/ThemeToggleButton.vue'
 import { useAuth } from '../../shared/composables/useAuth'
 import { useTheme } from '../../shared/composables/useTheme'
 import tecnmIsologo from '../../shared/assets/tecnm-isologo.svg'
+import { startLibraryRealtime } from '../../shared/realtime/libraryRealtime'
 
 interface NavItem {
   label: string
@@ -87,12 +88,27 @@ function handleEscape(event: KeyboardEvent) {
   }
 }
 
+const realtimeMessage = ref('')
+let realtimeTimer: ReturnType<typeof setTimeout> | null = null
+let stopRealtime: (() => void) | null = null
+
+function showRealtimeMessage(message: string) {
+  realtimeMessage.value = message
+  if (realtimeTimer) clearTimeout(realtimeTimer)
+  realtimeTimer = setTimeout(() => {
+    realtimeMessage.value = ''
+  }, 5000)
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleEscape)
+  stopRealtime = startLibraryRealtime(showRealtimeMessage)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleEscape)
+  stopRealtime?.()
+  if (realtimeTimer) clearTimeout(realtimeTimer)
 })
 </script>
 
@@ -243,6 +259,16 @@ onBeforeUnmount(() => {
     <!-- Contenedor principal de vistas -->
     <div class="lg:pl-72 flex flex-col min-h-screen">
       <RouterView />
+    </div>
+
+    <!-- Aviso en tiempo real (SignalR) -->
+    <div
+      v-if="realtimeMessage"
+      class="fixed bottom-6 right-6 z-[70] bg-primary text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 max-w-sm"
+      role="status"
+    >
+      <span class="material-symbols-outlined text-secondary-fixed text-[22px]">notifications_active</span>
+      <span class="text-sm font-medium">{{ realtimeMessage }}</span>
     </div>
   </div>
 </template>

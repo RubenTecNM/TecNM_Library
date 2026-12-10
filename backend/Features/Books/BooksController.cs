@@ -1,12 +1,19 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using TecNM.Api.Core.Realtime;
 
 namespace TecNM.Api.Features.Books;
 
 [ApiController]
 [Route("api/[controller]")]
-public sealed class BooksController(IBookService bookService) : ControllerBase
+public sealed class BooksController(IBookService bookService, IHubContext<LibraryHub> hubContext) : ControllerBase
 {
+    private async Task NotifyInventoryAsync(string message, int? bookId = null)
+    {
+        await hubContext.Clients.All.SendAsync("inventoryUpdated", new { message, bookId });
+    }
+
     [Authorize(Roles = "Bibliotecario,Lector")]
     [HttpGet]
     public async Task<ActionResult<IEnumerable<BookDto>>> GetBooks(
@@ -60,7 +67,8 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
                 : BadRequest(new { message = error });
         }
 
-        return CreatedAtAction(nameof(GetBook), new { id = book!.Id }, book);
+        await NotifyInventoryAsync($"Se agregó el ejemplar (folio {book!.Folio}).", book.Id);
+        return CreatedAtAction(nameof(GetBook), new { id = book.Id }, book);
     }
 
     [Authorize(Roles = "Bibliotecario")]
@@ -80,6 +88,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
                 : BadRequest(new { message = error });
         }
 
+        await NotifyInventoryAsync($"Se actualizó el ejemplar (folio {book!.Folio}).", book.Id);
         return Ok(book);
     }
 
@@ -100,6 +109,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
                 : BadRequest(new { message = error });
         }
 
+        await NotifyInventoryAsync($"Se actualizó el estado del ejemplar {id} (nuevo estado: {req.StatusId}).", id);
         return Ok(new { message = "Estado actualizado correctamente.", bookId = id, statusId = req.StatusId });
     }
 
@@ -113,6 +123,7 @@ public sealed class BooksController(IBookService bookService) : ControllerBase
             return NotFound(new { message = "Ejemplar no encontrado." });
         }
 
+        await NotifyInventoryAsync($"Se dio de baja lógica el ejemplar {id}.", id);
         return Ok(new { message = "Ejemplar eliminado lógicamente (soft delete)." });
     }
 
