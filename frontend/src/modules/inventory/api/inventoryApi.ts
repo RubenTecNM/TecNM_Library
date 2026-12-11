@@ -5,6 +5,7 @@ import type {
   BookSearchParams,
   CreateBookPayload,
   NextFolioApiDto,
+  PublisherApiDto,
   ShelfRackDto,
   UpdateBookPayload,
   UpdateBookStatusPayload,
@@ -99,5 +100,17 @@ export async function getTopics(): Promise<{ id: number; name: string }[]> {
 
 export async function createTopic(name: string): Promise<{ id: number; name: string }> {
   const response = await http.post<{ id: number; name: string }>('/books/topics', { name })
+  return response.data
+}
+
+export async function getPublishers(): Promise<PublisherApiDto[]> {
+  const response = await http.get<PublisherApiDto[]>('/books/publishers')
+  return Array.isArray(response.data) ? response.data : []
+}
+
+// Alta idempotente: devuelve la editorial existente si el nombre ya está
+// en el catálogo, o la crea si es nueva.
+export async function createPublisher(name: string): Promise<PublisherApiDto> {
+  const response = await http.post<PublisherApiDto>('/books/publishers', { name })
   return response.data
 }

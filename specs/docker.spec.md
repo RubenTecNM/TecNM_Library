@@ -2,22 +2,22 @@
 
 ## Contrato
 
-- Un Compose con `frontend`, `backend` y `db`; proyecto predeterminado `tecnm-template`.
+- Un Compose con `backend` y `nginx` (sin servicio de BD); proyecto predeterminado `tecnm-library`.
 - Frontend Vue compilado con Node dentro de Docker y servido con Nginx HTTPS. `/api` se reenvía al backend.
 - Backend .NET 10 compilado en Docker, runtime separado y HTTPS.
-- PostgreSQL sin puerto publicado; comparte red `internal: true` únicamente con backend.
-- Volumen `postgres_data` persistente; base `tecnm_template`, usuario `tecnm_app`.
-- Puerto frontend 6050 y backend 6060, publicados solo en `127.0.0.1`; configurables por flags y `.env`.
+- PostgreSQL es **nativo en el host** (local del desarrollador o Debian 13 del servidor), nunca un contenedor: el backend se conecta por `host.docker.internal:${POSTGRES_PORT:-5432}` con `extra_hosts: host-gateway` en Linux.
+- BD, usuario y contraseña se definen en `.env` del servidor (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`); en producción TecNM: BD `tecnm_library`.
+- Puerto frontend 6050 publicado en el host; backend 6060 solo expuesto en la red de Compose. Configurables por `.env`.
 - Certificado autofirmado y contraseña PostgreSQL generados fuera de Git.
+- Instalación en servidor Debian 13 con PostgreSQL 19 nativo: `scripts/install-debian13-native.sh` (menú: completo, solo BD, verificar, salir). Libera los puertos 6050/6060 detenidos procesos ajenos antes de levantar la aplicación.
 
 ## Inicialización SQL
 
 - Requerir archivo regular `database.sql` en raíz antes de construir o arrancar servicios.
-- Montarlo de solo lectura en `/docker-entrypoint-initdb.d/01-schema.sql`.
-- La imagen PostgreSQL ejecuta ese SQL una vez durante la inicialización de un directorio de datos vacío.
+- Los instaladores lo cargan con `psql` nativo contra la BD del host **solo si la BD está vacía** (sin tablas en `public`).
 - Archivo con solo comentarios es válido; no crea tablas de aplicación.
-- No cargar semillas adicionales, comprobar tablas de negocio, usar `EnsureCreated` ni aplicar migraciones automáticas.
-- Volumen existente: conservar datos y esquema, sin volver a aplicar SQL. Editar el archivo no migra una base existente.
+- No usar `EnsureCreated` ni migraciones automáticas de EF Core.
+- BD existente: conservar datos y esquema; aplicar solo los scripts idempotentes (`seed-required.sql`, auditoría, editorial/edición). Editar el archivo no migra una base existente.
 - El equipo de cada microservicio rellena el SQL o adapta el mecanismo. Ver [guía de setup](../docs/setup.md).
 
 ## Script

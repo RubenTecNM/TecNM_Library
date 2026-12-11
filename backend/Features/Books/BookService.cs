@@ -22,6 +22,8 @@ public interface IBookService
     Task<(bool Deleted, string? Error, bool IsNotFound)> DeleteShelfRackAsync(int rackNumber);
     Task<IReadOnlyList<TopicDto>> GetTopicsAsync();
     Task<(TopicDto? Topic, string? Error, bool IsConflict)> CreateTopicAsync(CreateTopicRequest req);
+    Task<IReadOnlyList<PublisherDto>> GetPublishersAsync();
+    Task<(PublisherDto? Publisher, string? Error)> GetOrCreatePublisherAsync(CreatePublisherRequest req);
     Task<IReadOnlyList<BookStatusDto>> GetStatusesAsync();
 }
 
@@ -99,6 +101,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         var query = db.Books
             .Include(b => b.Status)
             .Include(b => b.Shelf)
+            .Include(b => b.Publisher)
             .Include(b => b.BookTopics)
                 .ThenInclude(bt => bt.Topic)
             .AsNoTracking();
@@ -143,6 +146,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         var book = await db.Books
             .Include(b => b.Status)
             .Include(b => b.Shelf)
+            .Include(b => b.Publisher)
             .Include(b => b.BookTopics)
                 .ThenInclude(bt => bt.Topic)
             .AsNoTracking()
@@ -169,6 +173,17 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         if (string.IsNullOrWhiteSpace(req.Title))
         {
             return (null, "El título es obligatorio.", false);
+        }
+
+        if (string.IsNullOrWhiteSpace(req.Edition))
+        {
+            return (null, "La edición es obligatoria.", false);
+        }
+
+        var (publisher, publisherError) = await ResolvePublisherAsync(req.PublisherId, req.PublisherName);
+        if (publisherError is not null || publisher is null)
+        {
+            return (null, publisherError ?? "La editorial es obligatoria.", false);
         }
 
         if (string.IsNullOrWhiteSpace(req.Isbn))
@@ -301,6 +316,8 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             Title = req.Title.Trim(),
             Note = note,
             Author = authorName,
+            Edition = req.Edition.Trim(),
+            PublisherId = publisher.Id,
             Folio = resolvedFolio,
             Isbn = normalizedIsbn,
             Dewey = normalizedDewey,
@@ -320,6 +337,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         var created = await db.Books
             .Include(b => b.Status)
             .Include(b => b.Shelf)
+            .Include(b => b.Publisher)
             .Include(b => b.BookTopics)
                 .ThenInclude(bt => bt.Topic)
             .AsNoTracking()
@@ -353,6 +371,17 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         if (string.IsNullOrWhiteSpace(req.Title))
         {
             return (null, "El título es obligatorio.", false, false);
+        }
+
+        if (string.IsNullOrWhiteSpace(req.Edition))
+        {
+            return (null, "La edición es obligatoria.", false, false);
+        }
+
+        var (publisher, publisherError) = await ResolvePublisherAsync(req.PublisherId, req.PublisherName);
+        if (publisherError is not null || publisher is null)
+        {
+            return (null, publisherError ?? "La editorial es obligatoria.", false, false);
         }
 
         if (string.IsNullOrWhiteSpace(req.Dewey))
@@ -391,6 +420,8 @@ public sealed class BookService(TecNMDbContext db) : IBookService
 
         book.Title = req.Title.Trim();
         book.Author = string.IsNullOrWhiteSpace(req.Author) ? "Autor pendiente" : req.Author.Trim();
+        book.Edition = req.Edition.Trim();
+        book.PublisherId = publisher.Id;
         book.Note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim();
         book.Folio = resolvedFolio;
         book.Dewey = normalizedDewey;
@@ -420,6 +451,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         var updated = await db.Books
             .Include(b => b.Status)
             .Include(b => b.Shelf)
+            .Include(b => b.Publisher)
             .Include(b => b.BookTopics)
                 .ThenInclude(bt => bt.Topic)
             .AsNoTracking()
@@ -677,6 +709,70 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         return (new TopicDto(topic.Id, topic.Name), null, false);
     }
 
+    public async Task<IReadOnlyList<PublisherDto>> GetPublishersAsync()
+    {
+        return await db.Publishers
+            .AsNoTracking()
+            .Where(p => p.IdStatus)
+            .OrderBy(p => p.Name)
+            .Select(p => new PublisherDto(p.Id, p.Name))
+            .ToListAsync();
+    }
+
+    public async Task<(PublisherDto? Publisher, string? Error)> GetOrCreatePublisherAsync(CreatePublisherRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Name))
+        {
+            return (null, "El nombre de la editorial es obligatorio.");
+        }
+
+        var (publisher, error) = await ResolvePublisherAsync(0, req.Name);
+        if (error is not null || publisher is null)
+        {
+            return (null, error ?? "El nombre de la editorial es obligatorio.");
+        }
+
+        return (new PublisherDto(publisher.Id, publisher.Name), null);
+    }
+
+    // La editorial es un catálogo normalizado: por nombre se reutiliza la
+    // existente (comparación sin acentos/mayúsculas) o se crea una nueva;
+    // por id debe existir en el catálogo.
+    private async Task<(Publisher? Publisher, string? Error)> ResolvePublisherAsync(int publisherId, string? publisherName)
+    {
+        var cleanName = publisherName?.Trim();
+        if (!string.IsNullOrWhiteSpace(cleanName))
+        {
+            var normalized = NormalizeSearchText(cleanName);
+            var publishers = await db.Publishers.Where(p => p.IdStatus).ToListAsync();
+            var existing = publishers.FirstOrDefault(p => NormalizeSearchText(p.Name) == normalized);
+            if (existing is not null)
+            {
+                return (existing, null);
+            }
+
+            var created = new Publisher
+            {
+                Name = cleanName,
+                DateCreate = DateTime.UtcNow,
+                IdStatus = true
+            };
+            db.Publishers.Add(created);
+            await db.SaveChangesAsync();
+            return (created, null);
+        }
+
+        if (publisherId > 0)
+        {
+            var byId = await db.Publishers.FirstOrDefaultAsync(p => p.Id == publisherId && p.IdStatus);
+            return byId is not null
+                ? (byId, null)
+                : (null, "La editorial seleccionada no existe en el catálogo.");
+        }
+
+        return (null, "La editorial es obligatoria.");
+    }
+
     public async Task<IReadOnlyList<BookStatusDto>> GetStatusesAsync()
     {
         return await db.BookStatuses
@@ -778,11 +874,15 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         var topicNames = book.BookTopics?.Select(bt => bt.Topic?.Name).Where(n => !string.IsNullOrWhiteSpace(n)).ToList() ?? [];
         var author = book.Author;
         var statusName = book.Status?.Name;
+        var publisherName = book.Publisher?.Name;
+        var edition = book.Edition;
 
         return field switch
         {
             "titulo" => Contains(book.Title, token),
             "autor" => Contains(author, token),
+            "editorial" or "publisher" => Contains(publisherName, token),
+            "edicion" or "edition" => Contains(edition, token),
             "dewey" => Contains(book.Dewey, token),
             "cutter" => Contains(book.Cutter, token),
             "folio" => Contains(book.Folio, token),
@@ -790,6 +890,8 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             "tema" => topicNames.Any(t => Contains(t, token)),
             _ => Contains(book.Title, token)
                  || Contains(author, token)
+                 || Contains(publisherName, token)
+                 || Contains(edition, token)
                  || Contains(book.Dewey, token)
                  || Contains(book.Cutter, token)
                  || Contains(book.Folio, token)
@@ -825,6 +927,9 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             book.Title,
             book.Note,
             book.Author,
+            book.Edition,
+            book.PublisherId,
+            book.Publisher?.Name,
             book.Folio,
             book.Dewey,
             book.Cutter,

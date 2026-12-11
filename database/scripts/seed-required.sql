@@ -63,6 +63,46 @@ INSERT INTO user_access (email, role_id, idUserCreate, dateCreate, idStatus) VAL
 ('i23050353@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1')
 ON CONFLICT (email) DO NOTHING;
 
+-- 5-B. Catálogo de Editoriales (Publisher) + columnas en Book (idempotente;
+--    en volúmenes antiguos crea la tabla y las columnas si faltan).
+CREATE TABLE IF NOT EXISTS Publisher (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    idUserCreate INT NOT NULL DEFAULT 1,
+    dateCreate TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    idUserUpdate INT NULL,
+    dateUpdate TIMESTAMP NULL,
+    idUserDelete INT NULL,
+    dateDelete TIMESTAMP NULL,
+    idStatus BIT(1) NOT NULL DEFAULT B'1'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_publisher_name ON Publisher (name);
+ALTER TABLE Book ADD COLUMN IF NOT EXISTS edition VARCHAR(100) NOT NULL DEFAULT 'Sin edición registrada';
+ALTER TABLE Book ADD COLUMN IF NOT EXISTS publisher_id INT NOT NULL DEFAULT 1;
+
+INSERT INTO Publisher (id, name, idUserCreate, dateCreate, idStatus) VALUES
+(1, 'Sin editorial registrada', 1, CURRENT_TIMESTAMP, B'1'),
+(2, 'Editorial Trillas', 1, CURRENT_TIMESTAMP, B'1'),
+(3, 'Encyclopaedia Britannica Publishers, Inc.', 1, CURRENT_TIMESTAMP, B'1'),
+(4, 'Barsa International Publishers, Inc.', 1, CURRENT_TIMESTAMP, B'1'),
+(5, 'Ediciones Delma', 1, CURRENT_TIMESTAMP, B'1'),
+(6, 'Ediciones Fiscales ISEF', 1, CURRENT_TIMESTAMP, B'1'),
+(7, 'Editorial Porrúa', 1, CURRENT_TIMESTAMP, B'1'),
+(8, 'Ediciones ALF', 1, CURRENT_TIMESTAMP, B'1'),
+(9, 'Anaya Editores', 1, CURRENT_TIMESTAMP, B'1'),
+(10, 'Editores HORCASITAS', 1, CURRENT_TIMESTAMP, B'1'),
+(11, 'Editorial Berbera', 1, CURRENT_TIMESTAMP, B'1'),
+(12, 'Editores Anaya', 1, CURRENT_TIMESTAMP, B'1'),
+(13, 'Lazcano Garza Editores', 1, CURRENT_TIMESTAMP, B'1'),
+(14, 'Cultural, S. A.', 1, CURRENT_TIMESTAMP, B'1'),
+(15, 'Limusa', 1, CURRENT_TIMESTAMP, B'1'),
+(16, 'Promexa', 1, CURRENT_TIMESTAMP, B'1'),
+(17, 'Larousse', 1, CURRENT_TIMESTAMP, B'1'),
+(18, 'SISTA', 1, CURRENT_TIMESTAMP, B'1'),
+(19, 'Interpac', 1, CURRENT_TIMESTAMP, B'1')
+ON CONFLICT (name) DO NOTHING;
+SELECT setval('Publisher_id_seq', (SELECT MAX(id) FROM Publisher));
+
 -- 6. Libros de acervo universitario (Book)
 --    Nota: Author (paso 7) se genera después, a partir de estos libros.
 INSERT INTO Book (title, note, author, folio, dewey, cutter, status_id, shelf_id, idUserCreate, dateCreate, idStatus) VALUES
@@ -229,6 +269,35 @@ INSERT INTO Book (title, note, author, folio, dewey, cutter, status_id, shelf_id
 ('Estructura de Datos con Pascal', NULL, 'Aron M. Tenen baum', '1269', '005.133', 'T292e', 2, 1, 1, CURRENT_TIMESTAMP, B'1'),
 ('Libros Condensados', NULL, NULL, '3002', '810.6', 'L6979', 2, 5, 1, CURRENT_TIMESTAMP, B'1')
 ON CONFLICT (folio) DO NOTHING;
+
+-- Asignación editorial/edición del acervo histórico (solo filas sin corregir):
+-- editorial explícita en author y edición que venía en la nota.
+UPDATE Book b
+SET publisher_id = p.id
+FROM Publisher p
+WHERE b.publisher_id = 1
+  AND p.name <> 'Sin editorial registrada'
+  AND (lower(btrim(b.author)) = lower(p.name) OR lower(btrim(b.author)) = lower(p.name || '.'));
+
+-- Acervo de prueba aún con marcador: editorial del catálogo asignada de
+-- forma determinista por folio (hash), reproducible entre corridas.
+WITH reales AS (
+    SELECT id,
+           (row_number() OVER (ORDER BY id) - 1) AS rn,
+           count(*) OVER () AS total
+    FROM Publisher
+    WHERE name <> 'Sin editorial registrada'
+)
+UPDATE Book b
+SET publisher_id = r.id
+FROM reales r
+WHERE b.publisher_id = 1
+  AND r.rn = abs(hashtext(b.folio)) % r.total;
+
+UPDATE Book
+SET edition = regexp_replace(btrim(note), '\.$', '')
+WHERE edition = 'Sin edición registrada'
+  AND note IS NOT NULL AND note ILIKE '%Edición%';
 
 -- 11. Catálogo de Carreras (Major)
 INSERT INTO Major (id, name, idUserCreate, dateCreate, idStatus) VALUES

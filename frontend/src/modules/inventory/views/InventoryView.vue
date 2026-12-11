@@ -8,7 +8,9 @@ import {
   createTopic,
   deleteShelf,
   getInventoryMetrics,
+  createPublisher,
   getNextAvailableFolio,
+  getPublishers,
   getShelfRacks,
   getShelves,
   getTopics,
@@ -165,7 +167,7 @@ const DEFAULT_COVER_STYLES = [
   },
 ]
 
-const initialBooks: BookItem[] = [
+const sampleBooks = [
   {
     id: 1,
     title: 'Cálculo de una Variable y Trascendentes Tempranas',
@@ -468,6 +470,26 @@ const initialBooks: BookItem[] = [
   },
 ]
 
+// Datos de respaldo sin API: la nota histórica mezclaba edición y editorial;
+// se separan a los campos propios para que el resto de la vista no cambie.
+function parseNoteCatalogParts(note: string): { edition: string; publisher: string } {
+  const segments = note.split('•').map((s) => s.trim()).filter(Boolean)
+  const editionIndex = segments.findIndex((s) => /edici/i.test(s))
+  const edition = editionIndex >= 0 ? segments[editionIndex] : 'Sin edición registrada'
+  const publisherTokens = ['cengage', 'pearson', 'mcgraw', 'editorial', 'ediciones', 'editores', 'trillas', 'porrúa', 'porrua']
+  const publisher =
+    segments
+      .slice(editionIndex + 1)
+      .find((s) => publisherTokens.some((token) => s.toLowerCase().includes(token))) ??
+    'Sin editorial registrada'
+  return { edition, publisher }
+}
+
+const initialBooks: BookItem[] = sampleBooks.map((book) => {
+  const parts = parseNoteCatalogParts(book.note)
+  return { ...book, edition: parts.edition, publisher: parts.publisher, publisherId: 0 } as BookItem
+})
+
 const SEARCH_DEBOUNCE_MS = 220
 
 const books = ref<BookItem[]>([])
@@ -515,6 +537,9 @@ const regColumnaSelect = ref<number>(1)
 const regNivelSelect = ref<number>(1)
 const temaNombre = ref('')
 const temaError = ref('')
+const showEditorialModal = ref(false)
+const editorialNombre = ref('')
+const editorialError = ref('')
 const statusError = ref('')
 const editError = ref('')
 const newBookError = ref('')
@@ -634,6 +659,44 @@ async function fetchTopics() {
   }
 }
 
+const apiPublisherCatalog = ref<{ id: number; name: string }[]>([])
+
+async function fetchPublishers() {
+  try {
+    const apiPublishers = await getPublishers()
+    apiPublisherCatalog.value = apiPublishers
+      .map((item) => ({ id: Number(item.id), name: item?.name?.trim() ?? '' }))
+      .filter((item) => item.name && Number.isFinite(item.id))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es-MX'))
+  } catch {
+    // Mantiene el catálogo local si el backend no responde
+  }
+}
+
+async function resolvePublisherId(publisherName: string): Promise<number | null> {
+  const clean = publisherName.trim()
+  if (!clean) return null
+  if (apiPublisherCatalog.value.length === 0) {
+    await fetchPublishers()
+  }
+  const normalizedTarget = normalizeOfflineText(clean)
+  const match = apiPublisherCatalog.value.find(
+    (p) => normalizeOfflineText(p.name) === normalizedTarget,
+  )
+  if (match) return match.id
+  try {
+    const created = await createPublisher(clean)
+    const createdId = Number(created?.id)
+    if (Number.isFinite(createdId) && createdId > 0) {
+      await fetchPublishers()
+      return createdId
+    }
+  } catch {
+    // Sin API se envía el nombre y el backend lo resuelve al guardar
+  }
+  return null
+}
+
 const directStatusSelection = ref<BookStatusKey>('disponible')
 
 const editForm = ref({
@@ -641,6 +704,8 @@ const editForm = ref({
   status: 'disponible' as BookStatusKey,
   title: '',
   author: '',
+  edition: '',
+  publisher: '',
   note: '',
   dewey: '',
   cutter: '',
@@ -690,6 +755,9 @@ const createEmptyNewBookForm = (suggestedFolio?: string) => ({
   cutter: '',
   topic: '',
   selectedTopics: [] as string[],
+  edition: '',
+  publisher: '',
+  publisherSearch: '',
   note: '',
   status: 'disponible' as BookStatusKey,
 })
@@ -730,6 +798,35 @@ function addTypedTopic() {
   toggleTopicChip(typed)
 }
 
+// Editorial con el mismo patrón de chips que Tema: buscador + sugerencias
+// del catálogo; al elegir queda una sola pastilla (quitable). Si se teclea
+// un nombre nuevo y se presiona Enter, se usa como editorial nueva.
+const filteredPublisherChips = computed(() => {
+  const catalog = apiPublisherCatalog.value.map((p) => p.name)
+  const term = normalizeOfflineText(newBookForm.value.publisherSearch)
+  if (!term) return catalog.slice(0, 8)
+  return catalog.filter((n) => normalizeOfflineText(n).includes(term)).slice(0, 8)
+})
+
+function selectPublisherChip(name: string) {
+  newBookForm.value.publisher = name
+  newBookForm.value.publisherSearch = ''
+  newBookError.value = ''
+}
+
+function removeSelectedPublisher() {
+  newBookForm.value.publisher = ''
+}
+
+function addTypedPublisher() {
+  const typed = newBookForm.value.publisherSearch.trim()
+  if (!typed) return
+  const match = apiPublisherCatalog.value.find(
+    (p) => normalizeOfflineText(p.name) === normalizeOfflineText(typed),
+  )
+  selectPublisherChip(match?.name ?? typed)
+}
+
 const newBookForm = ref(createEmptyNewBookForm())
 
 const activeBook = computed<BookItem | undefined>(() =>
@@ -761,6 +858,8 @@ const filteredBooks = computed(() => {
     const normDewey = normalizeOfflineText(book.dewey)
     const normFolio = normalizeOfflineText(normalizeFolioValue(book.folio))
     const normAuthor = normalizeOfflineText(book.author)
+    const normEdition = normalizeOfflineText(book.edition)
+    const normPublisher = normalizeOfflineText(book.publisher)
     const normNote = normalizeOfflineText(book.note)
     const normCutter = normalizeOfflineText(book.cutter)
     const normShelf = normalizeOfflineText(book.shelf)
@@ -775,6 +874,12 @@ const filteredBooks = computed(() => {
     if (searchField.value === 'folio') {
       return Boolean(normalizedFolioQuery) && normFolio.includes(normalizedFolioQuery)
     }
+    if (searchField.value === 'publisher' || searchField.value === 'editorial') {
+      return tokens.every((token) => normPublisher.includes(token))
+    }
+    if (searchField.value === 'edition' || searchField.value === 'edicion') {
+      return tokens.every((token) => normEdition.includes(token))
+    }
 
     return tokens.every(
       (token) =>
@@ -782,6 +887,8 @@ const filteredBooks = computed(() => {
         normDewey.includes(token) ||
         normFolio.includes(token.replace(/^#+/, '')) ||
         normAuthor.includes(token) ||
+        normEdition.includes(token) ||
+        normPublisher.includes(token) ||
         normNote.includes(token) ||
         normCutter.includes(token) ||
         normShelf.includes(token) ||
@@ -878,6 +985,9 @@ function mapApiBook(item: BookApiDto, idx: number): BookItem {
     id: Number(item.id ?? idx + 1),
     title,
     author,
+    edition: item.edition || parseNoteCatalogParts(item.note || '').edition,
+    publisher: item.publisherName || parseNoteCatalogParts(item.note || '').publisher,
+    publisherId: Number(item.publisherId ?? 0),
     note: item.note || 'Acervo institucional TecNM Monclova',
     folio: normalizeFolioValue(item.folio || `${5000 + idx}`),
     dewey,
@@ -891,7 +1001,7 @@ function mapApiBook(item: BookApiDto, idx: number): BookItem {
     shortTitle: buildShortTitle(title),
     coverSubtitle: shelfClean.slice(0, 18),
     coverAuthor: author.split(/[•,]/)[0]?.trim().slice(0, 14) || 'TecNM',
-    coverEdition: 'Acervo',
+    coverEdition: item.edition || parseNoteCatalogParts(item.note || '').edition,
     recommendation:
       topics.length > 0
         ? `Temas asociados: ${topics.join(', ')}. Ejemplar registrado en la base de datos del Sistema de Biblioteca TecNM Campus Monclova.`
@@ -1168,6 +1278,8 @@ function openEditarFichaModal() {
     status: activeBook.value.status,
     title: activeBook.value.title,
     author: activeBook.value.author,
+    edition: activeBook.value.edition,
+    publisher: activeBook.value.publisher,
     note: activeBook.value.note,
     dewey: activeBook.value.dewey,
     cutter: activeBook.value.cutter,
@@ -1199,10 +1311,25 @@ async function saveFichaEdits() {
       return
     }
 
+    const editEdition = editForm.value.edition.trim()
+    const editPublisher = editForm.value.publisher.trim()
+    if (!editEdition) {
+      editError.value = 'La edición es obligatoria.'
+      return
+    }
+    if (!editPublisher) {
+      editError.value = 'La editorial es obligatoria.'
+      return
+    }
+
     try {
+      const editPublisherId = await resolvePublisherId(editPublisher)
       await updateBook(activeBook.value.id, {
         title: editForm.value.title.trim(),
         author: editForm.value.author.trim(),
+        edition: editEdition,
+        publisherId: editPublisherId ?? undefined,
+        publisherName: editPublisher,
         note: editForm.value.note.trim(),
         folio: cleanedFolio || normalizeFolioValue(activeBook.value.folio),
         dewey: editForm.value.dewey.trim(),
@@ -1222,6 +1349,8 @@ async function saveFichaEdits() {
 
     activeBook.value.title = editForm.value.title.trim()
     activeBook.value.author = editForm.value.author.trim()
+    activeBook.value.edition = editForm.value.edition.trim()
+    activeBook.value.publisher = editForm.value.publisher.trim()
     activeBook.value.note = editForm.value.note.trim()
     activeBook.value.dewey = editForm.value.dewey.trim()
     activeBook.value.cutter = editForm.value.cutter.trim()
@@ -1358,6 +1487,18 @@ async function saveNewBook(keepOpen = false) {
   const author = newBookForm.value.author.trim()
   if (!title || !author) return
 
+  const edition = newBookForm.value.edition.trim()
+  if (!edition) {
+    newBookError.value = 'La edición es obligatoria (ej. 8va Edición).'
+    return
+  }
+
+  const publisherName = newBookForm.value.publisher.trim()
+  if (!publisherName) {
+    newBookError.value = 'La editorial es obligatoria. Selecciona una de las sugerencias o escribe una nueva y presiona Enter.'
+    return
+  }
+
   const isbnDigits = newBookForm.value.isbn.replace(/\D/g, '')
   if (isbnDigits.length !== 13) {
     newBookError.value = 'El ISBN debe contener exactamente 13 dígitos numéricos.'
@@ -1446,9 +1587,13 @@ async function saveNewBook(keepOpen = false) {
     let createdShelfId = 1
 
     try {
+      const publisherId = await resolvePublisherId(publisherName)
       const created = await createBook({
         title,
         author,
+        edition,
+        publisherId: publisherId ?? undefined,
+        publisherName,
         note,
         folio,
         isbn: isbnDigits,
@@ -1491,6 +1636,9 @@ async function saveNewBook(keepOpen = false) {
       id: createdId,
       title,
       author,
+      edition,
+      publisher: publisherName,
+      publisherId: 0,
       note,
       folio,
       dewey,
@@ -1504,7 +1652,7 @@ async function saveNewBook(keepOpen = false) {
       shortTitle: buildShortTitle(title),
       coverSubtitle: shelf,
       coverAuthor: author.split(/[•,]/)[0]?.trim().slice(0, 14) || 'TecNM',
-      coverEdition: '2025',
+      coverEdition: edition,
       recommendation:
         parsedTopics.length > 0
           ? `Temas asociados: ${parsedTopics.join(', ')}. Ejemplar incorporado recientemente al acervo físico del TecNM Campus Monclova.`
@@ -1737,6 +1885,58 @@ async function saveNewTema() {
   }
 }
 
+function openEditorialModal() {
+  editorialNombre.value = ''
+  editorialError.value = ''
+  void fetchPublishers()
+  showEditorialModal.value = true
+}
+
+function closeEditorialModal() {
+  editorialError.value = ''
+  showEditorialModal.value = false
+}
+
+async function saveNewEditorial() {
+  if (isSubmitting.value) return
+  editorialError.value = ''
+  const nombre = editorialNombre.value.trim()
+  if (!nombre) return
+
+  const normalizedCandidate = normalizeOfflineText(nombre)
+  const existingMatch = apiPublisherCatalog.value.find(
+    (p) => normalizeOfflineText(p.name) === normalizedCandidate,
+  )
+  if (existingMatch) {
+    editorialError.value = `La editorial "${existingMatch.name}" ya existe en el catálogo (no se distingue entre mayúsculas, minúsculas o acentos).`
+    return
+  }
+
+  isSubmitting.value = true
+  try {
+    let savedName = nombre
+    try {
+      const created = await createPublisher(nombre)
+      if (created?.name?.trim()) {
+        savedName = created.name.trim()
+      }
+    } catch (error) {
+      if (axios.isAxiosError(error) && (error.response?.status === 409 || error.response?.status === 400)) {
+        const msg = (error.response.data as { message?: string })?.message
+        editorialError.value = msg || `La editorial "${nombre}" ya existe en el catálogo.`
+        return
+      }
+      editorialError.value = 'No se pudo registrar la editorial en el servidor. Intenta de nuevo.'
+      return
+    }
+    void fetchPublishers()
+    showEditorialModal.value = false
+    feedbackMessage.value = `Editorial "${savedName}" registrada y disponible en el selector de Editorial al registrar o editar un ejemplar.`
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
 function handleEscapeKey(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   if (showBajaModal.value) {
@@ -1751,6 +1951,8 @@ function handleEscapeKey(event: KeyboardEvent) {
     closeEstanteModal()
   } else if (showTemasModal.value) {
     closeTemasModal()
+  } else if (showEditorialModal.value) {
+    closeEditorialModal()
   } else if (showFichaModal.value) {
     closeFichaModal()
   }
@@ -1769,7 +1971,7 @@ watch([selectedStatus, sortBy, searchField], () => {
 })
 
 onMounted(() => {
-  void Promise.all([executeBackendSearch(), fetchMetrics(), fetchTopics(), fetchShelves(), fetchShelfRacks()])
+  void Promise.all([executeBackendSearch(), fetchMetrics(), fetchTopics(), fetchPublishers(), fetchShelves(), fetchShelfRacks()])
   window.addEventListener('keydown', handleEscapeKey)
 })
 
@@ -2010,6 +2212,14 @@ onBeforeUnmount(() => {
               >
                 <span class="material-symbols-outlined text-[19px] text-[#C5A059]">label</span>
                 <span>+ Registrar Temas</span>
+              </button>
+              <button
+                type="button"
+                class="h-11 px-5 bg-[#1B396A] hover:bg-[#244B88] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]"
+                @click="openEditorialModal"
+              >
+                <span class="material-symbols-outlined text-[19px] text-[#C5A059]">local_library</span>
+                <span>+ Registrar Editorial</span>
               </button>
             </div>
 
@@ -2307,6 +2517,7 @@ onBeforeUnmount(() => {
                     {{ activeBook.title }}
                   </h4>
                   <p class="font-body-md text-xs !text-slate-600 mt-1">{{ activeBook.author }}</p>
+              <p class="font-body-md text-xs !text-slate-600 mt-0.5">Editorial: {{ activeBook.publisher }} · Edición: {{ activeBook.edition }}</p>
                   <p class="font-citation-code text-xs !text-slate-500 mt-0.5">{{ activeBook.note }}</p>
                 </div>
               </div>
@@ -2610,15 +2821,45 @@ onBeforeUnmount(() => {
                 />
               </div>
 
+              <div class="inv-grid-2">
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1" for="editEdition">
+                    Edición: <span class="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="editEdition"
+                    v-model="editForm.edition"
+                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
+                    required
+                    type="text"
+                  />
+                </div>
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1" for="editPublisher">
+                    Editorial: <span class="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="editPublisher"
+                    v-model="editForm.publisher"
+                    class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
+                    list="publisherSuggestionsEdit"
+                    required
+                    type="text"
+                  />
+                  <datalist id="publisherSuggestionsEdit">
+                    <option v-for="publisherOption in apiPublisherCatalog" :key="publisherOption.id" :value="publisherOption.name" />
+                  </datalist>
+                </div>
+              </div>
+
               <div>
                 <label class="block font-bold text-slate-700 mb-1" for="editNote">
-                  Nota / Volumen / Edición / Editorial:
+                  Nota / Volumen:
                 </label>
                 <input
                   id="editNote"
                   v-model="editForm.note"
                   class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
-                  required
                   type="text"
                 />
               </div>
@@ -2955,6 +3196,67 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block font-bold text-[#1E293B] text-xs" for="nuevoEditorialInput">
+                    Editorial: <span class="text-rose-600">*</span>
+                  </label>
+                  <span class="text-[10.5px] text-[#64748B]">Seleccione una o escriba una nueva</span>
+                </div>
+                <div class="relative">
+                  <span class="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-lg pointer-events-none">local_library</span>
+                  <input
+                    id="nuevoEditorialInput"
+                    v-model="newBookForm.publisherSearch"
+                    class="inventory-input w-full !h-10 !min-h-0 !pl-9 !pr-3.5 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400 transition-all"
+                    placeholder="Busque y seleccione una editorial... Ej. Pearson Educación"
+                    type="text"
+                    @keydown.enter.prevent="addTypedPublisher"
+                    @input="newBookError = ''"
+                  />
+                </div>
+                <div v-if="newBookForm.publisher" class="mt-2 flex flex-wrap gap-1.5">
+                  <span
+                    class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#1B396A] text-white flex items-center gap-1"
+                  >
+                    <span>{{ newBookForm.publisher }}</span>
+                    <button
+                      type="button"
+                      aria-label="Quitar editorial seleccionada"
+                      class="cursor-pointer leading-none"
+                      @click="removeSelectedPublisher"
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+                <div class="mt-2">
+                  <span class="text-[10px] uppercase font-bold text-[#64748B] tracking-wider block mb-1.5">
+                    Editoriales del catálogo:
+                  </span>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="chip in filteredPublisherChips"
+                      :key="chip"
+                      type="button"
+                      :class="[
+                        'px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all border active:scale-[0.98] cursor-pointer flex items-center gap-1',
+                        newBookForm.publisher === chip
+                          ? 'border-[#1B396A] bg-[#1B396A] text-white shadow-sm'
+                          : 'border-slate-200 bg-slate-100 text-[#1E293B] hover:bg-slate-200',
+                      ]"
+                      @click="selectPublisherChip(chip)"
+                    >
+                      <span v-if="newBookForm.publisher === chip">✓</span>
+                      <span>{{ chip }}</span>
+                    </button>
+                  </div>
+                  <p v-if="filteredPublisherChips.length === 0" class="text-[11px] text-slate-500">
+                    Sin coincidencias en el catálogo: escribe el nombre y presiona Enter para registrarla.
+                  </p>
+                </div>
+              </div>
+
               <div class="flex flex-col gap-3">
                 <div class="inv-grid-3">
                   <div>
@@ -3035,15 +3337,31 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
+              <div class="inv-grid-2">
+                <div>
+                  <label class="block font-bold text-[#1E293B] mb-1" for="newEdition">
+                    Edición: <span class="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="newEdition"
+                    v-model="newBookForm.edition"
+                    class="inventory-input w-full !h-10 !min-h-0 !px-3.5 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
+                    placeholder="Ej. 8va Edición"
+                    required
+                    type="text"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label class="block font-bold text-[#1E293B] mb-1" for="newNote">
-                  Nota (Volumen, Edición y Editorial):
+                  Nota (volumen u observaciones):
                 </label>
                 <input
                   id="newNote"
                   v-model="newBookForm.note"
                   class="inventory-input w-full !h-10 !min-h-0 !px-3.5 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400"
-                  placeholder="Ej. 5ta Edición • Pearson Educación"
+                  placeholder="Ej. Volumen 1"
                   type="text"
                 />
               </div>
@@ -3333,6 +3651,100 @@ onBeforeUnmount(() => {
             </form>
           </div>
         </div>
+
+<!-- Modal 6: Registrar Nueva Editorial -->
+        <div
+          v-if="showEditorialModal"
+          class="fixed inset-0 z-50 bg-[#001838]/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="editorialModalTitle"
+          @click.self="closeEditorialModal"
+        >
+          <div class="bg-white max-w-lg w-full rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden max-h-[92vh]">
+            <div class="bg-[#002351] text-white px-6 py-4 flex items-center justify-between border-b border-[#C5A059]/40">
+              <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-tecnm-gold">
+                  <span class="material-symbols-outlined text-lg">local_library</span>
+                </span>
+                <h3 id="editorialModalTitle" class="font-headline-sm !text-sm font-bold tracking-wide text-white">
+                  Registrar Nueva Editorial
+                </h3>
+              </div>
+              <button
+                type="button"
+                class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+                title="Cerrar"
+                aria-label="Cerrar"
+                @click="closeEditorialModal"
+              >
+                <span class="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            <form class="p-6 flex flex-col gap-4 text-xs overflow-y-auto" @submit.prevent="saveNewEditorial">
+              <div>
+                <label class="block font-bold text-slate-700 mb-1" for="editorialNombre">
+                  Nombre de la Editorial: <span class="text-rose-600">*</span>
+                </label>
+                <input
+                  id="editorialNombre"
+                  v-model="editorialNombre"
+                  class="inventory-input w-full !h-10 !min-h-0 !px-3 !py-0 bg-white text-slate-800 !rounded-lg border border-slate-300 font-medium focus:ring-2 focus:ring-primary focus:border-primary !text-xs"
+                  placeholder="Ej. Pearson Educación, Editorial Trillas"
+                  required
+                  type="text"
+                  @input="editorialError = ''"
+                />
+                <p
+                  v-if="editorialError"
+                  class="mt-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 !text-rose-700 text-[11px] font-semibold flex items-center gap-1.5"
+                  role="alert"
+                >
+                  <span class="material-symbols-outlined text-sm text-rose-600">error</span>
+                  <span>{{ editorialError }}</span>
+                </p>
+              </div>
+
+              <div>
+                <span class="text-[10px] uppercase font-bold text-[#64748B] tracking-wider block mb-1.5">
+                  Editoriales registradas ({{ apiPublisherCatalog.length }})
+                </span>
+                <div class="max-h-36 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 flex flex-wrap gap-1.5">
+                  <span
+                    v-for="publisher in apiPublisherCatalog"
+                    :key="publisher.id"
+                    class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white text-[#1B396A] border border-slate-200"
+                  >
+                    {{ publisher.name }}
+                  </span>
+                  <span v-if="apiPublisherCatalog.length === 0" class="text-[11px] text-slate-500">
+                    Sin editoriales en el catálogo todavía.
+                  </span>
+                </div>
+              </div>
+
+              <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5 mt-2">
+                <button
+                  type="button"
+                  class="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 font-bold transition-colors"
+                  :disabled="isSubmitting"
+                  @click="closeEditorialModal"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  class="px-6 py-2.5 rounded-xl bg-primary hover:bg-[#184580] text-white font-bold transition-all shadow-md flex items-center gap-1.5 active:scale-95 disabled:opacity-60"
+                  :disabled="isSubmitting"
+                >
+                  <span class="material-symbols-outlined text-sm text-tecnm-gold-light">check</span>
+                  <span>{{ isSubmitting ? 'Guardando...' : 'Guardar Editorial' }}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       </main>
 </template>
 
@@ -3377,6 +3789,12 @@ onBeforeUnmount(() => {
 @media (min-width: 768px) {
   .inventory-actions-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .inventory-actions-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

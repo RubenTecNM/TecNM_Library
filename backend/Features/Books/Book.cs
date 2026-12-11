@@ -6,6 +6,8 @@ public class Book
     public string Title { get; set; } = string.Empty;
     public string? Note { get; set; }
     public string? Author { get; set; }
+    public string Edition { get; set; } = "Sin edición registrada";
+    public int PublisherId { get; set; } = 1;
     public string Folio { get; set; } = string.Empty;
     public string? Isbn { get; set; }
     public string Dewey { get; set; } = string.Empty;
@@ -23,6 +25,7 @@ public class Book
 
     public BookStatus? Status { get; set; }
     public Shelf? Shelf { get; set; }
+    public Publisher? Publisher { get; set; }
     public ICollection<BookAuthor> BookAuthors { get; set; } = new List<BookAuthor>();
     public ICollection<BookTopic> BookTopics { get; set; } = new List<BookTopic>();
     public ICollection<Loan> Loans { get; set; } = new List<Loan>();

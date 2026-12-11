@@ -11,6 +11,7 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
     public DbSet<BookStatus> BookStatuses => Set<BookStatus>();
     public DbSet<Shelf> Shelves => Set<Shelf>();
     public DbSet<Author> Authors => Set<Author>();
+    public DbSet<Publisher> Publishers => Set<Publisher>();
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<UserAccess> UserAccesses => Set<UserAccess>();
@@ -58,6 +59,17 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
             entity.Property(e => e.LastName).HasColumnName("lastname").HasMaxLength(100).IsRequired();
+            ConfigureAuditFields(entity);
+        });
+
+        // Publisher (catálogo normalizado de editoriales)
+        modelBuilder.Entity<Publisher>(entity =>
+        {
+            entity.ToTable("publisher");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            entity.HasIndex(e => e.Name).IsUnique();
             ConfigureAuditFields(entity);
         });
 
@@ -130,6 +142,8 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.Property(e => e.Title).HasColumnName("title").HasMaxLength(255).IsRequired();
             entity.Property(e => e.Note).HasColumnName("note");
             entity.Property(e => e.Author).HasColumnName("author").HasMaxLength(255);
+            entity.Property(e => e.Edition).HasColumnName("edition").HasMaxLength(100).IsRequired();
+            entity.Property(e => e.PublisherId).HasColumnName("publisher_id");
             entity.Property(e => e.Folio).HasColumnName("folio").HasMaxLength(50).IsRequired();
             entity.Property(e => e.Isbn).HasColumnName("isbn").HasMaxLength(13);
             entity.Property(e => e.Dewey).HasColumnName("dewey").HasMaxLength(50).IsRequired();
@@ -144,6 +158,11 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
             entity.HasOne(e => e.Shelf)
                   .WithMany(s => s.Books)
                   .HasForeignKey(e => e.ShelfId);
+
+            entity.HasOne(e => e.Publisher)
+                  .WithMany(p => p.Books)
+                  .HasForeignKey(e => e.PublisherId)
+                  .OnDelete(DeleteBehavior.Restrict);
 
             ConfigureAuditFields(entity);
             entity.HasQueryFilter(e => e.IdStatus);

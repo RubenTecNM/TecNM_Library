@@ -2,7 +2,7 @@ export type BookStatusKey = 'disponible' | 'prestado' | 'reparacion' | 'baja' | 
 
 export type InventorySortKey = 'dewey' | 'status' | 'relevance' | 'barcode'
 
-export type InventorySearchField = 'all' | 'title' | 'dewey' | 'folio'
+export type InventorySearchField = 'all' | 'title' | 'dewey' | 'folio' | 'publisher' | 'editorial' | 'edition' | 'edicion'
 
 export interface StatusMeta {
   id: number
@@ -20,6 +20,9 @@ export interface BookApiDto {
   title: string
   note?: string | null
   author?: string | null
+  edition?: string | null
+  publisherId?: number | null
+  publisherName?: string | null
   folio: string
   dewey: string
   cutter: string
@@ -47,9 +50,14 @@ export interface NextFolioApiDto {
   numericFolio: number
 }
 
+export interface PublisherApiDto {
+  id: number
+  name: string
+}
+
 export interface BookSearchParams {
   search?: string
-  field?: 'all' | 'title' | 'author' | 'dewey' | 'cutter' | 'folio' | 'barcode' | 'shelf' | 'topic'
+  field?: 'all' | 'title' | 'author' | 'dewey' | 'cutter' | 'folio' | 'barcode' | 'shelf' | 'topic' | 'publisher' | 'editorial' | 'edition' | 'edicion'
   status?: 'all' | BookStatusKey
   sortBy?: InventorySortKey
 }
@@ -58,6 +66,9 @@ export interface CreateBookPayload {
   title: string
   author?: string
   note?: string
+  edition: string
+  publisherId?: number
+  publisherName?: string
   folio: string
   isbn: string
   dewey: string
@@ -78,6 +89,9 @@ export interface UpdateBookPayload {
   title: string
   author?: string
   note?: string
+  edition?: string
+  publisherId?: number
+  publisherName?: string
   folio?: string
   dewey: string
   cutter: string
@@ -95,6 +109,9 @@ export interface BookItem {
   id: number
   title: string
   author: string
+  edition: string
+  publisher: string
+  publisherId: number
   note: string
   folio: string
   dewey: string

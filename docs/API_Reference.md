@@ -89,13 +89,15 @@ Gestiona el catálogo bibliográfico (`Book`), estantes (`Shelf`), temas (`Topic
 | `GET` | `/api/books/topics` | Lista el catálogo activo de temas (`Topic`) | `200` |
 | `POST` | `/api/books/topics` | Registra un nuevo tema | `200`, `400`, `409` |
 | `GET` | `/api/books/statuses` | Lista el catálogo de estatus de libro (`BookStatus`) | `200` |
+| `GET` | `/api/books/publishers` | Lista el catálogo de editoriales (`Publisher`) | `200` |
+| `POST` | `/api/books/publishers` | Obtiene o crea una editorial por nombre (sin duplicar) | `200`, `400` |
 
 ### 4.2 Parámetros Query de `GET /api/books`
 
 | Parámetro | Tipo | Default | Descripción |
 | :--- | :--- | :---: | :--- |
 | `search` | `string` | `null` | Texto libre multi-término; búsqueda insensible a mayúsculas y acentos en español. |
-| `field` | `string` | `"all"` | Campo de búsqueda (`all`, `title`, `author`, `dewey`, `folio`, `shelf`, `topic`, etc.). |
+| `field` | `string` | `"all"` | Campo de búsqueda (`all`, `title`, `author`, `publisher`/`editorial`, `edition`/`edicion`, `dewey`, `folio`, `shelf`, `topic`, etc.). La búsqueda general también encuentra por edición y editorial. |
 | `status` | `string` | `"all"` | Filtra por nombre o ID de estatus (`Disponible`, `Prestado`, etc.). |
 | `sortBy` | `string` | `"dewey"` | Criterio de ordenamiento (`dewey`, `title`, `author`, `folio`). |
 
@@ -108,6 +110,9 @@ Gestiona el catálogo bibliográfico (`Book`), estantes (`Shelf`), temas (`Topic
   "title": "Estructuras de datos",
   "note": null,
   "author": "Luis Joyanes Aguilar",
+  "edition": "Sin edición registrada",
+  "publisherId": 1,
+  "publisherName": "Sin editorial registrada",
   "folio": "1765",
   "dewey": "005.73",
   "cutter": "J88E",
@@ -126,7 +131,10 @@ Gestiona el catálogo bibliográfico (`Book`), estantes (`Shelf`), temas (`Topic
 {
   "title": "Sistemas Operativos Modernos",
   "author": "Andrew S. Tanenbaum",
-  "note": "4ta Edición",
+  "note": null,
+  "edition": "4ta Edición",
+  "publisherId": 0,
+  "publisherName": "Pearson Educación",
   "folio": "5010",
   "dewey": "005.43",
   "cutter": "T164s",
@@ -136,6 +144,8 @@ Gestiona el catálogo bibliográfico (`Book`), estantes (`Shelf`), temas (`Topic
   "topics": ["Ingeniería de Software"]
 }
 ```
+
+> `edition` es **obligatoria** y `publisherName` (o `publisherId`) también: la editorial vive en el catálogo `Publisher` (normalizada) y el backend la crea si el nombre es nuevo. `note` queda solo para volumen/observaciones. Lo mismo aplica a `UpdateBookRequest` (`edition`, `publisherId`, `publisherName`).
 
 **Respuesta `BookMetricsDto` (`GET /api/books/metrics`):**
 ```json

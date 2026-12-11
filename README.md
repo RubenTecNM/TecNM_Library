@@ -25,7 +25,7 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 | **📖 Inventario y Acervo** | Catálogo real de ejemplares con búsqueda reactiva en tiempo real (multi-término e insensible a mayúsculas y acentos en español) por título, autor, clasificación Dewey, Cutter, folio, estante y tema; ficha técnica detallada, alta de ejemplares y métricas globales del acervo. Un ejemplar en proceso de baja puede reactivarse a **Disponible** o **En reparación**; ni los disponibles ni los dados de baja pueden pasar a **En catálogo** (estatus reservado a ejemplares recién llegados). |
 | **🔄 Circulación y Préstamos** | Registro de préstamos y devoluciones con fechas de inicio/vencimiento (`DATE`), alertas de estatus (*En Tiempo*, *Vence Hoy*, *Vencido*, *Devuelto*) y datos del prestatario enriquecidos desde `TecNM_LoginControl` (solo se guarda `external_user_id`). |
 | **🪪 Registro de Asistencias** | Control diario de entradas independiente del módulo de préstamos: fecha bloqueada al día actual con sello de hora local de Monclova desde el servidor, catálogo normalizado de 7 carreras (`Major`) que se deshabilita automáticamente para *Docente*, *Administrativo* y *Otro*, filtros por rango, paginación, anulación con borrado lógico y exportación CSV. |
-| **🛡️ Gobernanza, Auditoría y Seguridad** | Base de datos en **3FN**, borrado lógico (`idStatus BIT(1)`), **autorización por rol denegar-por-defecto** (`401` sin sesión / `403` rol insuficiente; `Admin` gobierno, `Bibliotecario` operación, `Lector` consulta vía `user_access` + `TecNM_LoginControl`), historial de auditoría en las **13 tablas** con captura del actor real de la sesión (`AuditActorMiddleware` + interceptor transaccional + `GET /api/audit`): se muestra **nombre** (desde LoginControl por el correo resuelto), **correo** y **rol** de la persona que hizo cada movimiento —sin correos fijos—; el respaldo por `user_access` solo aplica a movimientos históricos sin actor. Los reportes CSV (`/api/reports/*`, solo Admin) permanecen en backend; el cuadro ya no está en la UI. **HTTPS (TLS 1.2/1.3)** en Nginx. |
+| **🛡️ Gobernanza, Auditoría y Seguridad** | Base de datos en **3FN**, borrado lógico (`idStatus BIT(1)`), **autorización por rol denegar-por-defecto** (`401` sin sesión / `403` rol insuficiente; `Admin` gobierno, `Bibliotecario` operación, `Lector` consulta vía `user_access` + `TecNM_LoginControl`), historial de auditoría en las **14 tablas** con captura del actor real de la sesión (`AuditActorMiddleware` + interceptor transaccional + `GET /api/audit`): se muestra **nombre** (desde LoginControl por el correo resuelto), **correo** y **rol** de la persona que hizo cada movimiento —sin correos fijos—; el respaldo por `user_access` solo aplica a movimientos históricos sin actor. Los reportes CSV (`/api/reports/*`, solo Admin) permanecen en backend; el cuadro ya no está en la UI. **HTTPS (TLS 1.2/1.3)** en Nginx. |
 | **💾 Copias de Seguridad** | Módulo exclusivo de `Admin` (`[Authorize(Roles = "Admin")]`): respaldo manual completo con `pg_dump` comprimido (`.sql.gz`), 3 KPIs con auto-refresco silencioso, descarga, eliminación y restauración atómica (`psql --single-transaction`) en volumen Docker `backups_data`. Ver **[docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md)**. |
 
 ---
@@ -67,6 +67,7 @@ flowchart LR
 ```mermaid
 erDiagram
     BookStatus ||--o{ Book : "clasifica"
+    Publisher ||--o{ Book : "publica"
     Shelf ||--o{ Book : "ubica"
     Book ||--o{ Book_Author : "escrito_por"
     Author ||--o{ Book_Author : "participa_en"
@@ -109,11 +110,19 @@ erDiagram
         bit idstatus
     }
 
+    Publisher {
+        int id PK
+        varchar name UK
+        bit idstatus
+    }
+
     Book {
         int id PK
         varchar title
         text note
         varchar author
+        varchar edition
+        int publisher_id FK
         varchar folio UK
         varchar isbn
         varchar dewey
@@ -207,7 +216,7 @@ erDiagram
 | **Asistencias** | `GET / POST / DELETE` | `/api/attendance/majors`, `/api/attendance/visits` | Catálogo de 7 carreras (`Major`), registro diario con hora local y borrado lógico *(Bibliotecario)*. |
 | **Circulación** | `GET / POST / PUT` | `/api/circulation/loans`, `/api/circulation/students` | Préstamos activos, renovaciones, devoluciones y búsqueda en `LoginControl` *(Bibliotecario)*. |
 | **Accesos (Admin)** | `GET / POST / DELETE` | `/api/admin/user-access` | Asignación y revocación de roles por correo (`Admin`, `Bibliotecario`, `Lector`) *(Admin)*. |
-| **Auditoría (Admin)** | `GET` | `/api/audit` | Historial paginado de `AuditLog` (13 tablas) con filtros y cambios campo a campo *(Admin)*. |
+| **Auditoría (Admin)** | `GET` | `/api/audit` | Historial paginado de `AuditLog` (14 tablas) con filtros y cambios campo a campo *(Admin)*. |
 | **Reportes CSV (Admin)** | `GET` | `/api/reports/{attendance\|overdue-loans\|withdrawals-repairs\|users}` | Descarga de reportes institucionales en CSV UTF-8 con BOM *(Admin)*. |
 | **Copias de Seguridad** | `GET / POST / PUT / DELETE` | `/api/backups` | Respaldos `.sql.gz`, descarga y restauración atómica *(Admin)*. Ver [docs/COPIAS_DE_SEGURIDAD.md](docs/COPIAS_DE_SEGURIDAD.md). |
 
