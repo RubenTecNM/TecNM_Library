@@ -542,7 +542,7 @@ async function handleLoanSubmit() {
         loanDate: formatShortDate(new Date()),
         dueDate: addDaysToShortDate(3),
         state: 'en_tiempo',
-        statusText: 'En tiempo (Plazo 3 días hábiles)',
+        statusText: 'En tiempo',
         isOverdue: false,
         isDueToday: false,
         hasEnrollmentBlock: false,
@@ -1340,7 +1340,7 @@ onBeforeUnmount(() => {
                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800"
                     >
                       <span class="w-1.5 h-1.5 rounded-full bg-red-600"></span>
-                      Vencido ({{ loan.daysOverdue ?? 1 }} d)
+                      Vencido
                     </span>
                     <span
                       v-else-if="loan.isDueToday"

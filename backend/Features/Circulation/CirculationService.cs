@@ -581,7 +581,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
             state = "devuelto";
             daysOverdue = delayDays;
             returnStatus = isLateReturn
-                ? $"Con Retraso ({delayDays} {(delayDays == 1 ? "día" : "días")})"
+                ? "Con Retraso"
                 : "A Tiempo";
             statusText = returnStatus;
         }
@@ -592,7 +592,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
             // Al alumno se le bloquea la inscripción; al personal (docente/
             // administrativo) solo se le bloquean nuevos préstamos.
             var blockLabel = borrowerType == "Alumno" ? "Bloqueo de Inscripción" : "Bloqueo de Préstamos";
-            statusText = $"Vencido (-{daysOverdue} {(daysOverdue == 1 ? "día" : "días")}) • {blockLabel}";
+            statusText = $"Vencido • {blockLabel}";
             enrollmentBlockReason = borrowerType == "Alumno"
                 ? $"Bloqueo de inscripción activo por retraso de {daysOverdue} {(daysOverdue == 1 ? "día" : "días")} en entrega del folio {folio}."
                 : $"Bloqueo de préstamos activo por retraso de {daysOverdue} {(daysOverdue == 1 ? "día" : "días")} en entrega del folio {folio}.";
@@ -600,13 +600,12 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         else if (isDueToday)
         {
             state = "vence_hoy";
-            statusText = "Vence Hoy (Plazo 3 días hábiles)";
+            statusText = "Vence Hoy";
         }
         else
         {
             state = "en_tiempo";
-            var remaining = Math.Max(1, CountRemainingBusinessDays(today, loan.DueDate));
-            statusText = $"En tiempo ({remaining} {(remaining == 1 ? "día hábil" : "días hábiles")})";
+            statusText = "En tiempo";
         }
 
         var careerDisplay = hasEnrollmentBlock
