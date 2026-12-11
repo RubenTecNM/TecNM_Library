@@ -1,45 +1,8 @@
 name: ${COMPOSE_PROJECT_NAME:-tecnm-library}
 
 services:
-  db:
-    image: postgres:19
-    container_name: tecnm-library-postgres
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env}
-      POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER en .env}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
-      TZ: America/Monterrey
-    command:
-      - "postgres"
-      - "-c"
-      - "wal_level=replica"
-      - "-c"
-      - "hot_standby=on"
-      - "-c"
-      - "max_wal_senders=10"
-      - "-c"
-      - "max_replication_slots=10"
-    volumes:
-      - postgres_data:/var/lib/postgresql
-      - ./database.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-    # Puerto solo en loopback del host (pgAdmin local); no expuesto a la red/LAN.
-    ports:
-      - "127.0.0.1:5433:5432"
-    networks:
-      - internal_network
-      - public_network
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 768M
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    restart: unless-stopped
-
+  # Sin servicio de BD: PostgreSQL es nativo en el host (local o Debian del servidor).
+  # El backend se conecta por host.docker.internal (extra_hosts host-gateway en Linux).
   backend:
     build:
       context: ./backend
@@ -49,7 +12,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ASPNETCORE_URLS: http://+:6060
-      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:?Falta POSTGRES_DB en .env};Username=${POSTGRES_USER:?Falta POSTGRES_USER en .env};Password=${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      ConnectionStrings__DefaultConnection: Host=${POSTGRES_HOST:-host.docker.internal};Port=${POSTGRES_PORT:-5432};Database=${POSTGRES_DB:?Falta POSTGRES_DB en .env};Username=${POSTGRES_USER:?Falta POSTGRES_USER en .env};Password=${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
       Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:-http://localhost:6050,http://127.0.0.1:6050}
       Backups__Directory: /backups
       ModuleAccess__ModuleId: ${MODULE_ACCESS_MODULE_ID:-}
@@ -62,6 +25,8 @@ services:
     # Sin puerto publicado al host: solo Nginx (6050) es la entrada pública.
     expose:
       - "6060"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - internal_network
       - public_network
@@ -70,9 +35,6 @@ services:
         limits:
           cpus: "1.0"
           memory: 512M
-    depends_on:
-      db:
-        condition: service_healthy
     restart: unless-stopped
 
   nginx:
@@ -105,7 +67,5 @@ networks:
     internal: true
 
 volumes:
-  postgres_data:
-    name: tecnm-library-postgres-data
   backups_data:
     name: tecnm-library-backups-data

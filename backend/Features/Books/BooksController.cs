@@ -216,6 +216,27 @@ public sealed class BooksController(IBookService bookService, IHubContext<Librar
     }
 
     [Authorize(Roles = "Bibliotecario,Lector")]
+    [HttpGet("publishers")]
+    public async Task<ActionResult<IEnumerable<PublisherDto>>> GetPublishers()
+    {
+        var publishers = await bookService.GetPublishersAsync();
+        return Ok(publishers);
+    }
+
+    [Authorize(Roles = "Bibliotecario")]
+    [HttpPost("publishers")]
+    public async Task<ActionResult<PublisherDto>> CreatePublisher([FromBody] CreatePublisherRequest req)
+    {
+        var (publisher, error) = await bookService.GetOrCreatePublisherAsync(req);
+        if (error is not null || publisher is null)
+        {
+            return BadRequest(new { message = error ?? "El nombre de la editorial es obligatorio." });
+        }
+
+        return Ok(publisher);
+    }
+
+    [Authorize(Roles = "Bibliotecario,Lector")]
     [HttpGet("statuses")]
     public async Task<ActionResult<IEnumerable<BookStatusDto>>> GetStatuses()
     {

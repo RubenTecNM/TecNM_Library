@@ -7,6 +7,9 @@ public record BookDto(
     string Title,
     string? Note,
     string? Author,
+    string? Edition,
+    int PublisherId,
+    string? PublisherName,
     string Folio,
     string Dewey,
     string Cutter,
@@ -46,6 +49,9 @@ public record CreateBookRequest(
     string Title,
     string? Author,
     string? Note,
+    [Required(ErrorMessage = "La edición es obligatoria.")]
+    [MaxLength(100, ErrorMessage = "La edición no puede exceder 100 caracteres.")]
+    string Edition,
     string? Folio,
     [Required(ErrorMessage = "El ISBN es obligatorio.")]
     [RegularExpression(@"^\d{13}$", ErrorMessage = "El ISBN debe contener exactamente 13 dígitos.")]
@@ -73,19 +79,25 @@ public record CreateBookRequest(
     int ShelfId = 0,
     string? ShelfName = null,
     IReadOnlyList<string>? Topics = null,
-    IReadOnlyList<int>? TopicIds = null
+    IReadOnlyList<int>? TopicIds = null,
+    int PublisherId = 0,
+    [MaxLength(100, ErrorMessage = "La editorial no puede exceder 100 caracteres.")]
+    string? PublisherName = null
 );
 
 public record UpdateBookRequest(
     string Title,
     string? Author,
     string? Note,
+    string? Edition,
     string? Folio,
     string Dewey,
     string Cutter,
     int StatusId,
     string? ShelfName = null,
-    IReadOnlyList<string>? Topics = null
+    IReadOnlyList<string>? Topics = null,
+    int PublisherId = 0,
+    string? PublisherName = null
 );
 
 public record UpdateBookStatusRequest(
@@ -112,3 +124,8 @@ public record ShelfRackDto(
 );
 public record TopicDto(int Id, string Name);
 public record BookStatusDto(int Id, string Name);
+public record PublisherDto(int Id, string Name);
+public record CreatePublisherRequest(
+    [Required(ErrorMessage = "El nombre de la editorial es obligatorio.")]
+    [MaxLength(100, ErrorMessage = "La editorial no puede exceder 100 caracteres.")]
+    string Name);

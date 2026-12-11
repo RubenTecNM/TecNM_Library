@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Instala/actualiza el Sistema de Biblioteca TecNM (Docker Compose) en Linux/Debian.
-# - Verifica Docker, crea .env si falta, levanta PostgreSQL, aplica seeds obligatorios
-#   (Topic, Book, Major, user_access) y auditoría idempotentes SIN borrar datos,
-#   levanta backend+Nginx y espera la salud de la API. Nunca ejecuta down -v.
+# Instala/actualiza el Sistema de Biblioteca TecNM en Linux/Debian.
+# - Verifica Docker, crea .env si falta, usa PostgreSQL NATIVO del host (sin
+#   contenedor de BD): si la BD esta vacia carga database.sql; si ya existe
+#   aplica los scripts idempotentes (auditoria, editorial, seeds) SIN borrar
+#   datos, levanta backend+Nginx y espera la salud de la API. Nunca down -v.
+# - En el servidor del maestro (Debian 13 + PG 19 nativo) usa mejor:
+#   scripts/install-debian13-native.sh (menu interactivo).
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -38,31 +41,61 @@ FRONTEND_PORT="$(env_value TECNM_FRONTEND_PORT)"; FRONTEND_PORT="${FRONTEND_PORT
 step "Validando compose.yaml"
 docker compose config --quiet
 
-step "Levantando PostgreSQL"
-docker compose up -d db
-for _ in $(seq 1 60); do
-  if docker compose exec -T db pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then break; fi
+step "Verificando PostgreSQL nativo en el host"
+command -v psql >/dev/null 2>&1 || { echo "ERROR: no se encontro psql. Instala el cliente de PostgreSQL (la BD es nativa, sin contenedor)." >&2; exit 1; }
+DB_HOST_LOCAL="127.0.0.1"
+DB_PORT_LOCAL="$(env_value POSTGRES_PORT)"; DB_PORT_LOCAL="${DB_PORT_LOCAL:-5432}"
+export PGPASSWORD="$(env_value POSTGRES_PASSWORD)"
+psql_db() { psql -h "$DB_HOST_LOCAL" -p "$DB_PORT_LOCAL" -U "$DB_USER" -d "$DB_NAME" "$@"; }
+psql_admin() { psql -h "$DB_HOST_LOCAL" -p "$DB_PORT_LOCAL" -U "$DB_USER" -d postgres "$@"; }
+
+for _ in $(seq 1 30); do
+  if pg_isready -h "$DB_HOST_LOCAL" -p "$DB_PORT_LOCAL" >/dev/null 2>&1; then break; fi
   sleep 2
 done
-docker compose exec -T db pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null
+pg_isready -h "$DB_HOST_LOCAL" -p "$DB_PORT_LOCAL" >/dev/null || { echo "ERROR: PostgreSQL nativo no responde en $DB_HOST_LOCAL:$DB_PORT_LOCAL" >&2; exit 1; }
+psql_admin -Atc "SELECT 1" >/dev/null 2>&1 || { echo "ERROR: sin conexion con usuario $DB_USER (revisa credenciales en .env)" >&2; exit 1; }
 
-step "Aplicando seeds obligatorios y auditoría (idempotente, sin borrar datos)"
-for script in database/scripts/seed-required.sql database/scripts/apply-audit-history.sql; do
-  [ -f "$script" ] || { echo "ERROR: falta $script" >&2; exit 1; }
-  docker compose cp "$script" "db:/tmp/$(basename "$script")"
-  docker compose exec -T db sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1 -f /tmp/$(basename "$script")"
-done
+if [ "$(psql_admin -Atc "SELECT count(*) FROM pg_database WHERE datname='$DB_NAME';")" = "0" ]; then
+  step "Creando BD nativa $DB_NAME"
+  psql_admin -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$DB_NAME\";" >/dev/null || { echo "ERROR: no se pudo crear $DB_NAME (el usuario necesita CREATEDB); creala manualmente." >&2; exit 1; }
+fi
+
+TABLES="$(psql_db -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';" 2>/dev/null || echo 0)"
+if [ "$TABLES" = "0" ]; then
+  step "BD vacia: cargando database.sql completo"
+  psql_db -v ON_ERROR_STOP=1 -q -f database.sql
+else
+  step "BD existente: aplicando auditoria, editorial y seeds (idempotente, sin borrar datos)"
+  for script in database/scripts/apply-audit-history.sql database/scripts/apply-publisher-edition.sql database/scripts/seed-required.sql; do
+    [ -f "$script" ] || { echo "ERROR: falta $script" >&2; exit 1; }
+    psql_db -v ON_ERROR_STOP=1 -q -f "$script"
+  done
+fi
 
 step "Verificando inserts obligatorios (Topic, Book, Major, user_access)"
-COUNTS="$(docker compose exec -T db psql -U "$DB_USER" -d "$DB_NAME" -Atc "SELECT 'topic='||count(*) FROM Topic UNION ALL SELECT 'book='||count(*) FROM Book UNION ALL SELECT 'major='||count(*) FROM Major UNION ALL SELECT 'user_access='||count(*) FROM user_access;")"
+COUNTS="$(psql_db -Atc "SELECT 'topic='||count(*) FROM Topic UNION ALL SELECT 'book='||count(*) FROM Book UNION ALL SELECT 'major='||count(*) FROM Major UNION ALL SELECT 'user_access='||count(*) FROM user_access;")"
 printf '%s\n' "$COUNTS"
 if printf '%s\n' "$COUNTS" | grep -q '=0$'; then
   echo "ERROR: un conteo obligatorio es cero; revisa seed-required.sql / database.sql" >&2
   exit 1
 fi
 
-step "Levantando backend y Nginx"
-docker compose up -d --build
+step "Asegurando certificado HTTPS (.docker/certs no va en Git)"
+mkdir -p .docker/certs
+if [ ! -s .docker/certs/localhost.crt ] || [ ! -s .docker/certs/localhost.key ]; then
+  command -v openssl >/dev/null 2>&1 || { echo "ERROR: se necesita openssl para generar el certificado (sudo apt install -y openssl)." >&2; exit 1; }
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+    -keyout .docker/certs/localhost.key -out .docker/certs/localhost.crt \
+    -subj "/CN=localhost" \
+    -addext "subjectAltName=DNS:localhost,DNS:modulo.tecnm-monclova.local,IP:127.0.0.1" >/dev/null 2>&1 \
+    || { echo "ERROR: openssl no pudo generar el certificado." >&2; exit 1; }
+  chmod 600 .docker/certs/localhost.key 2>/dev/null || true
+  echo "Certificado autofirmado generado en .docker/certs"
+fi
+
+step "Levantando backend y Nginx (BD nativa, sin contenedor)"
+docker compose up -d --build backend nginx
 
 step "Esperando salud de la API en https://localhost:${FRONTEND_PORT}/api/health"
 deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
@@ -95,4 +128,4 @@ fi
 printf '\nInstalación completa.\n'
 printf 'Frontend:  https://localhost:%s\n' "$FRONTEND_PORT"
 printf 'Dominio:   https://modulo.tecnm-monclova.local:%s (requiere hosts -> 127.0.0.1)\n' "$FRONTEND_PORT"
-printf 'PostgreSQL (pgAdmin, solo esta PC): 127.0.0.1:5433  BD=%s  Usuario=%s (contraseña en .env)\n' "$DB_NAME" "$DB_USER"
+printf 'PostgreSQL nativo: %s:%s  BD=%s  Usuario=%s (contraseña en .env)\n' "$DB_HOST_LOCAL" "$DB_PORT_LOCAL" "$DB_NAME" "$DB_USER"

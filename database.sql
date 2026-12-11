@@ -3,7 +3,7 @@
 -- Script de Creación y Población de Base de Datos PostgreSQL
 -- Orden: (A) DROP en orden inverso, (B) CREATE TABLE 1-13 en orden de dependencias,
 --        (C) INSERTS 1-12 en el mismo orden (obligatorios: Topic, Book, Major, user_access),
---        (D) AuditLog particionada + triggers 13 tablas, (E) vistas analíticas.
+--        (D) AuditLog particionada + triggers 14 tablas, (E) vistas analíticas.
 -- Solo se ejecuta en volumen nuevo; en volúmenes existentes aplicar
 -- database/scripts/apply-audit-history.sql y database/scripts/seed-required.sql.
 -- ============================================================================
@@ -19,6 +19,7 @@ DROP TABLE IF EXISTS Book_Topic CASCADE;
 DROP TABLE IF EXISTS Book_Author CASCADE;
 DROP TABLE IF EXISTS Loan CASCADE;
 DROP TABLE IF EXISTS Book CASCADE;
+DROP TABLE IF EXISTS Publisher CASCADE;
 DROP TABLE IF EXISTS user_access CASCADE;
 DROP TABLE IF EXISTS Role CASCADE;
 DROP TABLE IF EXISTS Topic CASCADE;
@@ -96,13 +97,35 @@ CREATE TABLE Author (
 );
 
 -- ----------------------------------------------------------------------------
--- 5. Tabla: Book (Libros / Ejemplares del Acervo)
+-- 5. Tabla: Publisher (Editoriales — catálogo normalizado; la editorial ya
+--    NO se guarda en Book.note: el libro referencia este catálogo por FK)
+-- ----------------------------------------------------------------------------
+CREATE TABLE Publisher (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    -- Campos de Auditoría Obligatorios
+    idUserCreate INT NOT NULL DEFAULT 1,
+    dateCreate TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    idUserUpdate INT NULL,
+    dateUpdate TIMESTAMP NULL,
+    idUserDelete INT NULL,
+    dateDelete TIMESTAMP NULL,
+    idStatus BIT(1) NOT NULL DEFAULT B'1'
+);
+
+-- ----------------------------------------------------------------------------
+-- 6. Tabla: Book (Libros / Ejemplares del Acervo)
+--    edition es obligatoria (p. ej. '8va Edición') y publisher_id apunta al
+--    catálogo Publisher; ambos salieron de la nota libre. Los valores por
+--    defecto solo cubren filas heredadas sin dato capturado.
 -- ----------------------------------------------------------------------------
 CREATE TABLE Book (
     id SERIAL PRIMARY KEY,
     title VARCHAR(255) NOT NULL,
     note TEXT NULL,
     author VARCHAR(255) NULL,
+    edition VARCHAR(100) NOT NULL DEFAULT 'Sin edición registrada',
+    publisher_id INT NOT NULL DEFAULT 1,
     folio VARCHAR(50) NOT NULL UNIQUE,
     isbn VARCHAR(13) NULL,
     dewey VARCHAR(50) NOT NULL,
@@ -119,7 +142,8 @@ CREATE TABLE Book (
     idStatus BIT(1) NOT NULL DEFAULT B'1',
     -- Llaves Foráneas
     CONSTRAINT fk_book_status FOREIGN KEY (status_id) REFERENCES BookStatus(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT fk_book_shelf FOREIGN KEY (shelf_id) REFERENCES Shelf(id) ON UPDATE CASCADE ON DELETE RESTRICT
+    CONSTRAINT fk_book_shelf FOREIGN KEY (shelf_id) REFERENCES Shelf(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_book_publisher FOREIGN KEY (publisher_id) REFERENCES Publisher(id) ON UPDATE CASCADE ON DELETE RESTRICT
 );
 
 -- ----------------------------------------------------------------------------
@@ -355,8 +379,37 @@ INSERT INTO user_access (email, role_id, idUserCreate, dateCreate, idStatus) VAL
 ('i23050353@monclova.tecnm.mx', 2, 1, CURRENT_TIMESTAMP, B'1')
 ON CONFLICT (email) DO NOTHING;
 
+-- 5-B. Catálogo de Editoriales (Publisher)
+--    Id 1 es el marcador 'Sin editorial registrada' (solo queda visible si
+--    alguien la elige a mano); el resto son las editoriales del registro
+--    histórico, y el acervo de prueba sin editorial explícita recibe una
+--    de ellas por hash de folio (ver asignación tras el INSERT de Book).
+INSERT INTO Publisher (id, name, idUserCreate, dateCreate, idStatus) VALUES
+(1, 'Sin editorial registrada', 1, CURRENT_TIMESTAMP, B'1'),
+(2, 'Editorial Trillas', 1, CURRENT_TIMESTAMP, B'1'),
+(3, 'Encyclopaedia Britannica Publishers, Inc.', 1, CURRENT_TIMESTAMP, B'1'),
+(4, 'Barsa International Publishers, Inc.', 1, CURRENT_TIMESTAMP, B'1'),
+(5, 'Ediciones Delma', 1, CURRENT_TIMESTAMP, B'1'),
+(6, 'Ediciones Fiscales ISEF', 1, CURRENT_TIMESTAMP, B'1'),
+(7, 'Editorial Porrúa', 1, CURRENT_TIMESTAMP, B'1'),
+(8, 'Ediciones ALF', 1, CURRENT_TIMESTAMP, B'1'),
+(9, 'Anaya Editores', 1, CURRENT_TIMESTAMP, B'1'),
+(10, 'Editores HORCASITAS', 1, CURRENT_TIMESTAMP, B'1'),
+(11, 'Editorial Berbera', 1, CURRENT_TIMESTAMP, B'1'),
+(12, 'Editores Anaya', 1, CURRENT_TIMESTAMP, B'1'),
+(13, 'Lazcano Garza Editores', 1, CURRENT_TIMESTAMP, B'1'),
+(14, 'Cultural, S. A.', 1, CURRENT_TIMESTAMP, B'1'),
+(15, 'Limusa', 1, CURRENT_TIMESTAMP, B'1'),
+(16, 'Promexa', 1, CURRENT_TIMESTAMP, B'1'),
+(17, 'Larousse', 1, CURRENT_TIMESTAMP, B'1'),
+(18, 'SISTA', 1, CURRENT_TIMESTAMP, B'1'),
+(19, 'Interpac', 1, CURRENT_TIMESTAMP, B'1')
+ON CONFLICT (name) DO NOTHING;
+SELECT setval('Publisher_id_seq', (SELECT MAX(id) FROM Publisher));
+
 -- 6. Libros de acervo universitario (Book)
 --    Nota: Author (paso 7) se genera después, a partir de estos libros.
+--    publisher_id/edition quedan en su valor por defecto y se corrigen abajo.
 INSERT INTO Book (title, note, author, folio, dewey, cutter, status_id, shelf_id, idUserCreate, dateCreate, idStatus) VALUES
 ('Diccionario de Informática', NULL, 'Cultural, S. A.', '69', 'C004', 'D545', 1, 7, 1, CURRENT_TIMESTAMP, B'1'),
 ('Enciclopedia Universal Diana', NULL, NULL, '5000', 'C030', 'E56', 1, 7, 1, CURRENT_TIMESTAMP, B'1'),
@@ -529,6 +582,36 @@ WHERE status_id = 2
     SELECT 1 FROM Loan l
     WHERE l.book_id = Book.id AND l.returndate IS NULL AND l.idstatus = B'1'
   );
+
+-- Editorial explícita en el registro histórico: el campo author de varias
+-- filas trae en realidad a la editorial; se asigna su Publisher para que
+-- ningún libro quede huérfano. El resto conserva el marcador (id 1).
+UPDATE Book b
+SET publisher_id = p.id
+FROM Publisher p
+WHERE p.name <> 'Sin editorial registrada'
+  AND (lower(btrim(b.author)) = lower(p.name) OR lower(btrim(b.author)) = lower(p.name || '.'));
+
+-- Acervo de prueba sin editorial explícita: se asigna una editorial del
+-- catálogo de forma determinista por folio (hash), para que ningún libro
+-- quede con el marcador. Es reproducible entre corridas del script.
+WITH reales AS (
+    SELECT id,
+           (row_number() OVER (ORDER BY id) - 1) AS rn,
+           count(*) OVER () AS total
+    FROM Publisher
+    WHERE name <> 'Sin editorial registrada'
+)
+UPDATE Book b
+SET publisher_id = r.id
+FROM reales r
+WHERE b.publisher_id = 1
+  AND r.rn = abs(hashtext(b.folio)) % r.total;
+
+-- Edición que venía en la nota (p. ej. 'Primera Edición'): pasa a su columna.
+UPDATE Book
+SET edition = regexp_replace(btrim(note), '\.$', '')
+WHERE note IS NOT NULL AND note ILIKE '%Edición%';
 
 -- 7. Catálogo de Autores (Author) generado desde los libros reales del paso 6
 INSERT INTO Author (name, lastName, idUserCreate, dateCreate, idStatus)
@@ -757,6 +840,14 @@ CREATE TRIGGER trg_audit_topic
 CREATE TRIGGER trg_audit_author
     AFTER INSERT OR UPDATE OR DELETE ON Author
     FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+CREATE TRIGGER trg_audit_publisher
+    AFTER INSERT OR UPDATE OR DELETE ON Publisher
+    FOR EACH ROW EXECUTE FUNCTION fn_register_audit_log();
+
+-- Las editoriales semilla se insertaron antes de crear los triggers; este
+-- toque único las deja registradas en AuditLog como UPDATE del catálogo.
+UPDATE Publisher SET dateUpdate = CURRENT_TIMESTAMP;
 
 CREATE TRIGGER trg_audit_major
     AFTER INSERT OR UPDATE OR DELETE ON Major

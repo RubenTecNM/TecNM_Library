@@ -41,6 +41,7 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
             .AsNoTracking()
             .Include(b => b.Status)
             .Include(b => b.Shelf)
+            .Include(b => b.Publisher)
             .Include(b => b.BookAuthors.Where(ba => ba.IdStatus))
                 .ThenInclude(ba => ba.Author)
             .Include(b => b.BookTopics.Where(bt => bt.IdStatus))
@@ -62,6 +63,7 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
             .AsNoTracking()
             .Include(b => b.Status)
             .Include(b => b.Shelf)
+            .Include(b => b.Publisher)
             .Include(b => b.BookAuthors.Where(ba => ba.IdStatus))
                 .ThenInclude(ba => ba.Author)
             .Include(b => b.BookTopics.Where(bt => bt.IdStatus))
@@ -177,11 +179,24 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
             return (null, $"El tema con TopicId {req.TopicId} no existe en la base de datos.", StatusCodes.Status400BadRequest);
         }
 
+        if (string.IsNullOrWhiteSpace(req.Edition))
+        {
+            return (null, "La edición es obligatoria.", StatusCodes.Status400BadRequest);
+        }
+
+        var publisher = await ResolvePublisherAsync(req.PublisherId, req.PublisherName, cancellationToken);
+        if (publisher is null)
+        {
+            return (null, "La editorial es obligatoria y debe existir en el catálogo o capturarse como nueva.", StatusCodes.Status400BadRequest);
+        }
+
         var book = new Book
         {
             Title = req.Title.Trim(),
             Author = req.Author?.Trim(),
             Note = req.Note?.Trim(),
+            Edition = req.Edition.Trim(),
+            PublisherId = publisher.Id,
             Folio = assignedFolio,
             Isbn = req.Isbn.Trim(),
             Dewey = req.Dewey.Trim(),
@@ -206,6 +221,7 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
 
         book.Status = status;
         book.Shelf = shelf;
+        book.Publisher = publisher;
         return (MapToDto(book), null, StatusCodes.Status201Created);
     }
 
@@ -272,6 +288,33 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
             .ToListAsync(cancellationToken);
     }
 
+    private async Task<Publisher?> ResolvePublisherAsync(int publisherId, string? publisherName, CancellationToken cancellationToken)
+    {
+        var cleanName = publisherName?.Trim();
+        if (!string.IsNullOrWhiteSpace(cleanName))
+        {
+            var normalized = NormalizeSearchText(cleanName);
+            var publishers = await db.Publishers.Where(p => p.IdStatus).ToListAsync(cancellationToken);
+            var existing = publishers.FirstOrDefault(p => NormalizeSearchText(p.Name) == normalized);
+            if (existing is not null)
+            {
+                return existing;
+            }
+
+            var created = new Publisher { Name = cleanName, DateCreate = DateTime.UtcNow, IdStatus = true };
+            db.Publishers.Add(created);
+            await db.SaveChangesAsync(cancellationToken);
+            return created;
+        }
+
+        if (publisherId > 0)
+        {
+            return await db.Publishers.FirstOrDefaultAsync(p => p.Id == publisherId && p.IdStatus, cancellationToken);
+        }
+
+        return null;
+    }
+
     private static IQueryable<Book> ApplyStatusFilter(IQueryable<Book> query, string? status)
     {
         if (string.IsNullOrWhiteSpace(status) || status.Equals("all", StringComparison.OrdinalIgnoreCase))
@@ -335,6 +378,8 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
         Expression deweyMatch = BuildNormalizedContains(Expression.Property(bookParam, nameof(Book.Dewey)), normalizedToken, isNullable: false);
         Expression cutterMatch = BuildNormalizedContains(Expression.Property(bookParam, nameof(Book.Cutter)), normalizedToken, isNullable: false);
         Expression folioMatch = BuildNormalizedContains(Expression.Property(bookParam, nameof(Book.Folio)), normalizedToken, isNullable: false);
+        Expression editionMatch = BuildNormalizedContains(Expression.Property(bookParam, nameof(Book.Edition)), normalizedToken, isNullable: false);
+        Expression publisherMatch = BuildNestedPropertyMatch(bookParam, nameof(Book.Publisher), nameof(Publisher.Name), normalizedToken);
         Expression shelfMatch = BuildNestedPropertyMatch(bookParam, nameof(Book.Shelf), nameof(Shelf.Name), normalizedToken);
         Expression statusMatch = BuildNestedPropertyMatch(bookParam, nameof(Book.Status), nameof(BookStatus.Name), normalizedToken);
         Expression coAuthorMatch = BuildBookAuthorsMatch(bookParam, normalizedToken);
@@ -351,9 +396,13 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
             "barcode" or "folio" => folioMatch,
             "shelf" => shelfMatch,
             "topic" => topicMatch,
+            "publisher" or "editorial" => publisherMatch,
+            "edition" or "edicion" => editionMatch,
             _ => CombineOr(
                 titleMatch,
                 authorMatch,
+                publisherMatch,
+                editionMatch,
                 topicMatch,
                 noteMatch,
                 deweyMatch,
@@ -504,6 +553,9 @@ public sealed class BooksService(TecNMDbContext db) : IBooksService
             book.Title,
             book.Note,
             string.IsNullOrWhiteSpace(authorText) ? "Autor institucional" : authorText,
+            book.Edition,
+            book.PublisherId,
+            book.Publisher?.Name,
             book.Folio,
             book.Dewey,
             book.Cutter,
