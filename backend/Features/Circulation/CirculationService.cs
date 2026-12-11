@@ -47,6 +47,28 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         return current;
     }
 
+    /// <summary>
+    /// Cuenta los días hábiles (lunes a viernes) que quedan desde hoy
+    /// (excluido) hasta el vencimiento (incluido). La etiqueta de estatus
+    /// usa este conteo: el plazo es de 3 días hábiles aunque el calendario
+    /// sume un fin de semana intermedio.
+    /// </summary>
+    public static int CountRemainingBusinessDays(DateOnly today, DateOnly dueDate)
+    {
+        var remaining = 0;
+        var current = today;
+        while (current < dueDate)
+        {
+            current = current.AddDays(1);
+            if (current.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            {
+                remaining++;
+            }
+        }
+
+        return remaining;
+    }
+
     private async Task<string> GenerateNextLoanFolioAsync(int year)
     {
         var prefix = $"PR-{year}-";
@@ -513,7 +535,6 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         var isReturned = loan.ReturnDate.HasValue;
         var isOverdue = !isReturned && loan.DueDate < today;
         var isDueToday = !isReturned && !isOverdue && loan.DueDate == today;
-        var daysDiff = loan.DueDate.DayNumber - today.DayNumber;
         var daysOverdue = isOverdue ? Math.Max(1, today.DayNumber - loan.DueDate.DayNumber) : 0;
 
         string state;
@@ -545,13 +566,13 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         else if (isDueToday)
         {
             state = "vence_hoy";
-            statusText = "Vence Hoy (Plazo 3 días)";
+            statusText = "Vence Hoy (Plazo 3 días hábiles)";
         }
         else
         {
             state = "en_tiempo";
-            var remaining = Math.Max(1, daysDiff);
-            statusText = $"En tiempo ({remaining} {(remaining == 1 ? "día" : "días")})";
+            var remaining = Math.Max(1, CountRemainingBusinessDays(today, loan.DueDate));
+            statusText = $"En tiempo ({remaining} {(remaining == 1 ? "día hábil" : "días hábiles")})";
         }
 
         var careerDisplay = hasEnrollmentBlock

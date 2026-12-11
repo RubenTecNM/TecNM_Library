@@ -245,15 +245,25 @@ public sealed class BookService(TecNMDbContext db) : IBookService
             return (null, "La posición seleccionada no existe en el estante indicado.", false);
         }
 
-        if (req.TopicId <= 0)
+        // Un libro puede tener uno o varios temas (relación N:M vía Book_Topic).
+        // TopicIds manda si viene; si no, se usa el TopicId único por compatibilidad.
+        var requestedTopicIds = (req.TopicIds is { Count: > 0 } ? req.TopicIds : [req.TopicId])
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
+
+        if (requestedTopicIds.Count == 0)
         {
             return (null, "El tema es obligatorio.", false);
         }
 
-        var topic = await db.Topics.FirstOrDefaultAsync(t => t.Id == req.TopicId && t.IdStatus);
-        if (topic is null)
+        var topics = await db.Topics
+            .Where(t => requestedTopicIds.Contains(t.Id) && t.IdStatus)
+            .ToListAsync();
+
+        if (topics.Count != requestedTopicIds.Count)
         {
-            return (null, "El tema seleccionado no existe.", false);
+            return (null, "Uno de los temas seleccionados no existe.", false);
         }
 
         // Copias del mismo libro: ISBN, Dewey, Cutter y demás datos pueden repetirse.
@@ -304,7 +314,7 @@ public sealed class BookService(TecNMDbContext db) : IBookService
         db.Books.Add(book);
         await db.SaveChangesAsync();
 
-        db.BookTopics.Add(new BookTopic { BookId = book.Id, TopicId = topic.Id });
+        db.BookTopics.AddRange(topics.Select(topic => new BookTopic { BookId = book.Id, TopicId = topic.Id }));
         await db.SaveChangesAsync();
 
         var created = await db.Books

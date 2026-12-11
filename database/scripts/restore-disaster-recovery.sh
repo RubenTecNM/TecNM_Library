@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Restauración y Recuperación ante Desastres (Disaster Recovery) — PostgreSQL 17.4
+# Restauración y Recuperación ante Desastres (Disaster Recovery) — PostgreSQL 19
 # Asignatura: Tópicos de Base de Datos (IFF-1026) — TecNM Campus Monclova
 # ==============================================================================
 set -euo pipefail
@@ -34,6 +34,6 @@ cat "${BACKUP_FILE}" | docker exec -i "${CONTAINER_NAME}" pg_restore -U "${DB_US
 
 echo "[4/4] Validando integridad post-recuperación (conteo de tablas críticas)..."
 docker exec "${CONTAINER_NAME}" psql -U "${DB_USER}" -d "${DB_NAME}" -c \
-  "SELECT 'Book' AS tabla, COUNT(*) AS registros FROM Book UNION ALL SELECT 'Borrower', COUNT(*) FROM Borrower UNION ALL SELECT 'Loan', COUNT(*) FROM Loan UNION ALL SELECT 'Visit', COUNT(*) FROM Visit;"
+  "SELECT 'Book' AS tabla, COUNT(*) AS registros FROM Book UNION ALL SELECT 'user_access', COUNT(*) FROM user_access UNION ALL SELECT 'Loan', COUNT(*) FROM Loan UNION ALL SELECT 'Visit', COUNT(*) FROM Visit UNION ALL SELECT 'AuditLog', COUNT(*) FROM AuditLog;"
 
 echo "OK: Recuperación ante desastres completada exitosamente."

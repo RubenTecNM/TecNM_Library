@@ -689,6 +689,7 @@ const createEmptyNewBookForm = (suggestedFolio?: string) => ({
   dewey: '',
   cutter: '',
   topic: '',
+  selectedTopics: [] as string[],
   note: '',
   status: 'disponible' as BookStatusKey,
 })
@@ -703,11 +704,30 @@ const filteredTopicChips = computed(() => {
 })
 
 function toggleTopicChip(tema: string) {
-  if (newBookForm.value.topic === tema) {
-    newBookForm.value.topic = ''
+  const normalized = normalizeOfflineText(tema)
+  const index = newBookForm.value.selectedTopics.findIndex(
+    (t) => normalizeOfflineText(t) === normalized,
+  )
+  if (index >= 0) {
+    newBookForm.value.selectedTopics.splice(index, 1)
   } else {
-    newBookForm.value.topic = tema
+    newBookForm.value.selectedTopics.push(tema)
   }
+  newBookForm.value.topic = ''
+  newBookError.value = ''
+}
+
+function removeSelectedTopic(tema: string) {
+  const normalized = normalizeOfflineText(tema)
+  newBookForm.value.selectedTopics = newBookForm.value.selectedTopics.filter(
+    (t) => normalizeOfflineText(t) !== normalized,
+  )
+}
+
+function addTypedTopic() {
+  const typed = newBookForm.value.topic.trim()
+  if (!typed) return
+  toggleTopicChip(typed)
 }
 
 const newBookForm = ref(createEmptyNewBookForm())
@@ -1132,7 +1152,10 @@ async function confirmBajaEjemplar() {
 function openEditarFichaModal() {
   if (!activeBook.value) return
   editError.value = ''
-  const currentTopic = activeBook.value.topics[0]?.trim() || availableTopics.value[0] || 'Ingeniería de Software'
+  const currentTopic =
+    activeBook.value.topics.map((t) => t.trim()).filter(Boolean).join(', ') ||
+    availableTopics.value[0] ||
+    'Ingeniería de Software'
   if (currentTopic && !availableTopics.value.includes(currentTopic)) {
     availableTopics.value = [...availableTopics.value, currentTopic].sort((a, b) => a.localeCompare(b, 'es-MX'))
   }
@@ -1363,17 +1386,33 @@ async function saveNewBook(keepOpen = false) {
     return
   }
 
-  const selectedTopic = newBookForm.value.topic.trim()
-  if (!selectedTopic) {
-    newBookError.value = 'El tema es obligatorio. Selecciona uno del catálogo.'
+  // Un libro puede tener uno o varios temas: se combinan los chips
+  // seleccionados con lo tecleado, sin repetir (comparación normalizada).
+  const requestedTopics: string[] = []
+  const seenTopicKeys = new Set<string>()
+  for (const name of [...newBookForm.value.selectedTopics, newBookForm.value.topic]) {
+    const clean = name.trim()
+    const key = normalizeOfflineText(clean)
+    if (!clean || !key || seenTopicKeys.has(key)) continue
+    seenTopicKeys.add(key)
+    requestedTopics.push(clean)
+  }
+
+  if (requestedTopics.length === 0) {
+    newBookError.value = 'El tema es obligatorio. Selecciona uno o más temas del catálogo.'
     return
   }
 
-  const topicId = await resolveTopicId(selectedTopic)
-  if (topicId === null) {
-    newBookError.value = `El tema "${selectedTopic}" no existe en el catálogo. Selecciona uno de la lista.`
-    return
+  const topicIds: number[] = []
+  for (const topicName of requestedTopics) {
+    const resolvedId = await resolveTopicId(topicName)
+    if (resolvedId === null) {
+      newBookError.value = `El tema "${topicName}" no existe en el catálogo. Selecciona uno de la lista.`
+      return
+    }
+    if (!topicIds.includes(resolvedId)) topicIds.push(resolvedId)
   }
+  const topicId = topicIds[0]
 
   isSubmitting.value = true
   searchError.value = ''
@@ -1388,7 +1427,7 @@ async function saveNewBook(keepOpen = false) {
       folio = computeNextLocalConsecutiveFolio()
     }
 
-    const parsedTopics = [selectedTopic]
+    const parsedTopics = requestedTopics
     const isbnFormatted = formatIsbn13(isbnDigits)
     const rawNote = newBookForm.value.note.trim()
     const note =
@@ -1420,6 +1459,7 @@ async function saveNewBook(keepOpen = false) {
         columnNumber,
         levelNumber,
         topicId,
+        topicIds,
         statusId,
         shelfName: shelf,
         topics: parsedTopics,
@@ -2861,7 +2901,7 @@ onBeforeUnmount(() => {
                   <label class="block font-bold text-[#1E293B] text-xs" for="nuevoTemaInput">
                     Tema / Especialidad: <span class="text-rose-600">*</span>
                   </label>
-                  <span class="text-[10.5px] text-[#64748B]">Seleccione una sugerencia o escriba</span>
+                  <span class="text-[10.5px] text-[#64748B]">Seleccione uno o más temas</span>
                 </div>
                 <div class="relative">
                   <span class="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-lg pointer-events-none">label</span>
@@ -2869,10 +2909,27 @@ onBeforeUnmount(() => {
                     id="nuevoTemaInput"
                     v-model="newBookForm.topic"
                     class="inventory-input w-full !h-10 !min-h-0 !pl-9 !pr-3.5 !py-0 bg-white text-[#1E293B] !rounded-lg border border-[#CBD5E1] font-medium focus:ring-2 focus:ring-[#1B396A] !text-xs placeholder:text-slate-400 transition-all"
-                    placeholder="Escriba un tema... Ej. Matemáticas, Software, etc."
-                    required
+                    placeholder="Busque y seleccione uno o más... Ej. Bases de Datos"
                     type="text"
+                    @keydown.enter.prevent="addTypedTopic"
                   />
+                </div>
+                <div v-if="newBookForm.selectedTopics.length > 0" class="mt-2 flex flex-wrap gap-1.5">
+                  <span
+                    v-for="tema in newBookForm.selectedTopics"
+                    :key="`sel-${tema}`"
+                    class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#1B396A] text-white flex items-center gap-1"
+                  >
+                    <span>{{ tema }}</span>
+                    <button
+                      type="button"
+                      :aria-label="`Quitar tema ${tema}`"
+                      class="cursor-pointer leading-none"
+                      @click="removeSelectedTopic(tema)"
+                    >
+                      ×
+                    </button>
+                  </span>
                 </div>
                 <div class="mt-2">
                   <span class="text-[10px] uppercase font-bold text-[#64748B] tracking-wider block mb-1.5">
@@ -2885,13 +2942,13 @@ onBeforeUnmount(() => {
                       type="button"
                       :class="[
                         'px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all border active:scale-[0.98] cursor-pointer flex items-center gap-1',
-                        newBookForm.topic === chip
+                        newBookForm.selectedTopics.includes(chip)
                           ? 'border-[#1B396A] bg-[#1B396A] text-white shadow-sm'
                           : 'border-slate-200 bg-slate-100 text-[#1E293B] hover:bg-slate-200',
                       ]"
                       @click="toggleTopicChip(chip)"
                     >
-                      <span v-if="newBookForm.topic === chip">✓</span>
+                      <span v-if="newBookForm.selectedTopics.includes(chip)">✓</span>
                       <span>{{ chip }}</span>
                     </button>
                   </div>

@@ -3,6 +3,8 @@
 
 > **Propósito de este documento:** Registrar de forma clara y detallada cada cambio, archivo modificado y nueva funcionalidad implementada para que todo el equipo (Odeth y compañera) tenga visibilidad exacta de qué se modificó antes y después de subir cambios al repositorio y las dos sepamos de los cambios.
 
+> ⚠️ **Nota de vigencia (2026-12):** esta bitácora es un registro histórico. La solución de la sección 2 basada en la tabla `Borrower` fue **reemplazada** por la integración con `TecNM_LoginControl`: hoy el esquema vigente (`database.sql`) identifica al usuario por `external_user_id`/`user_access` y distingue Alumno vs. Docente/Administrativo con `Visit.visitor_type` + `chk_visit_major_by_type`. La descripción actual y vigente está en [TOPICOS_BASE_DE_DATOS.md](TOPICOS_BASE_DE_DATOS.md).
+
 ---
 
 ## 1. Configuración de Puertos, Docker y Entorno

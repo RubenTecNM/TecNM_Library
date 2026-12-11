@@ -60,7 +60,7 @@ Guía paso a paso con el **contenido exacto, tablas, datos reales, visuales reco
 **Visual sugerido:** Captura del diagrama BPMN de circulación de `docs/1.1_Modelo_BPM_Valor_Negocio.md` (Sección 3.2 B).
 
 **Qué decir:**
-> "El proceso está modelado en BPMN separando claramente 3 roles. Quien entra por primera vez desde el Login central recibe automáticamente el rol Lector en la tabla `Borrower`, y solo el Administrador puede asignarle otro rol."
+> "El proceso está modelado en BPMN separando claramente 3 roles. La identidad vive en `TecNM_LoginControl`; quien no tiene registro en `user_access` entra como rol Lector por defecto, y solo el Administrador puede asignarle otro rol (Admin o Bibliotecario) por correo institucional."
 
 ---
 
@@ -171,7 +171,7 @@ Guía paso a paso con el **contenido exacto, tablas, datos reales, visuales reco
 
 | ID | Riesgo | Nivel | Mitigación Implementada |
 | :--- | :--- | :---: | :--- |
-| **R-01** | Caída de `TecNM_LoginControl` | Alto (15) | Tabla local `Borrower` + interfaces desacopladas |
+| **R-01** | Caída de `TecNM_LoginControl` | Alto (15) | Identidad desacoplada: solo UUID/correo en `Loan`/`user_access` + interfaces |
 | **R-02** | Pérdida/corrupción de BD | Medio (10) | Volumen `backups_data` + restauración atómica |
 | **R-04** | Filtración de credenciales `.env` | Medio (10) | `.env` en `.gitignore` y `PGPASSWORD` solo en entorno |
 | **R-05** | *Path Traversal* / Inyección en backups | Bajo (5) | Regex estricta en nombres y `ArgumentList` sin shell |

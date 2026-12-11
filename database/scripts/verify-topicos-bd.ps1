@@ -2,6 +2,8 @@
 # Script de Verificación Interactiva — Tópicos de Base de Datos (IFF-1026)
 # Ejecución desde C:\PROYECTOFINAL\TecNM_Limpio:
 #   powershell -ExecutionPolicy Bypass -File .\database\scripts\verify-topicos-bd.ps1
+# Requiere el contenedor tecnm-library-postgres en ejecución.
+# Solo lectura, salvo el respaldo de prueba del paso 5 (carpeta gitignorada).
 # ==============================================================================
 
 $ErrorActionPreference = "Stop"
@@ -10,25 +12,26 @@ $DbUser = "tecnm_admin"
 $DbName = "tecnm_library"
 
 Write-Host "`n==================================================================" -ForegroundColor Cyan
-Write-Host " 1. VERIFICANDO TABLA BORROWER (Alumnos vs. Maestros/Administrativos)" -ForegroundColor Cyan
+Write-Host " 1. ALUMNO vs DOCENTE/ADMINISTRATIVO (Visit.visitor_type + Major)" -ForegroundColor Cyan
 Write-Host "==================================================================" -ForegroundColor Cyan
-docker exec $Container psql -U $DbUser -d $DbName -c "SELECT id, name, borrower_type, studentid, employeeid, institutional_id, semester FROM Borrower ORDER BY id;"
+docker exec $Container psql -U $DbUser -d $DbName -c "SELECT v.visitor_type, v.gender, v.shift, COALESCE(m.name, 'No aplica') AS major, s.name AS service, COUNT(*) AS visitas FROM Visit v LEFT JOIN Major m ON m.id = v.major_id INNER JOIN Service s ON s.id = v.service_id WHERE v.idStatus = B'1' GROUP BY v.visitor_type, v.gender, v.shift, COALESCE(m.name, 'No aplica'), s.name ORDER BY v.visitor_type, visitas DESC;"
 
 Write-Host "`n==================================================================" -ForegroundColor Cyan
-Write-Host " 2. REGISTRANDO UN MAESTRO NUEVO Y UNA VISITA (PRUEBA DE TRIGGERS)" -ForegroundColor Cyan
+Write-Host " 2. PRUEBA DE TRIGGER (UPDATE inofensivo sobre BookStatus)" -ForegroundColor Cyan
 Write-Host "==================================================================" -ForegroundColor Cyan
-docker exec $Container psql -U $DbUser -d $DbName -c "INSERT INTO Borrower (name, borrower_type, studentid, employeeid, major, semester, time, gender, phoneNumber, email, role_id) VALUES ('Mtro. Fernando Villarreal', 'Docente', NULL, 'DOC-INF-2026', 'Docente - Ingeniería Informática', NULL, 'Matutino', 'Masculino', '8669998877', 'fernando.villarreal@monclova.tecnm.mx', 3) ON CONFLICT (email) DO UPDATE SET dateUpdate = CURRENT_TIMESTAMP;"
+docker exec $Container psql -U $DbUser -d $DbName -c "UPDATE BookStatus SET idUserUpdate = 1, dateUpdate = CURRENT_TIMESTAMP WHERE id = 1;"
+docker exec $Container psql -U $DbUser -d $DbName -c "SELECT id, tableoid::regclass AS particion, table_name, record_id, operation, db_user, operation_date FROM AuditLog ORDER BY id DESC LIMIT 5;"
 
 Write-Host "`n==================================================================" -ForegroundColor Cyan
-Write-Host " 3. CONSULTANDO BITÁCORA DE AUDITORÍA PARTICIONADA (AuditLog)" -ForegroundColor Cyan
+Write-Host " 3. PARTICIONES DE AuditLog (conteo por partición)" -ForegroundColor Cyan
 Write-Host "==================================================================" -ForegroundColor Cyan
-docker exec $Container psql -U $DbUser -d $DbName -c "SELECT id, tableoid::regclass AS particion, table_name, record_id, operation, db_user, operation_date FROM AuditLog ORDER BY id DESC LIMIT 10;"
+docker exec $Container psql -U $DbUser -d $DbName -c "SELECT tableoid::regclass AS particion, COUNT(*) AS movimientos FROM AuditLog GROUP BY tableoid::regclass ORDER BY particion;"
 
 Write-Host "`n==================================================================" -ForegroundColor Cyan
-Write-Host " 4. CONSULTANDO LAS 3 VISTAS DE REPORTES (Asistencia, Préstamos, Inventario)" -ForegroundColor Cyan
+Write-Host " 4. CONSULTANDO LAS 3 VISTAS DE REPORTES" -ForegroundColor Cyan
 Write-Host "==================================================================" -ForegroundColor Cyan
-docker exec $Container psql -U $DbUser -d $DbName -c "SELECT * FROM vw_attendance_summary_by_type;"
-docker exec $Container psql -U $DbUser -d $DbName -c "SELECT loan_id, folio, book_title, borrower_name, borrower_type, institutional_id, loan_status FROM vw_active_loans_detail;"
+docker exec $Container psql -U $DbUser -d $DbName -c "SELECT * FROM vw_attendance_summary_by_type LIMIT 10;"
+docker exec $Container psql -U $DbUser -d $DbName -c "SELECT loan_id, folio, book_title, external_user_id, loan_status FROM vw_active_loans_detail LIMIT 10;"
 docker exec $Container psql -U $DbUser -d $DbName -c "SELECT * FROM vw_inventory_metrics;"
 
 Write-Host "`n==================================================================" -ForegroundColor Cyan
