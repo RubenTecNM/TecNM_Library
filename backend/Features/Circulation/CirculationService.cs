@@ -69,6 +69,28 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         return remaining;
     }
 
+    /// <summary>
+    /// Fecha actual en la zona horaria de la biblioteca (America/Monterrey).
+    /// Usar UTC aquí adelantaba el "hoy" 6 horas: después de las 18:00 locales
+    /// el préstamo ya se contaba como de un día hábil después.
+    /// </summary>
+    public static DateOnly TodayInLibrary()
+    {
+        try
+        {
+            var libraryTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/Monterrey");
+            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, libraryTimeZone));
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return DateOnly.FromDateTime(DateTime.Now);
+        }
+        catch (InvalidTimeZoneException)
+        {
+            return DateOnly.FromDateTime(DateTime.Now);
+        }
+    }
+
     private async Task<string> GenerateNextLoanFolioAsync(int year)
     {
         var prefix = $"PR-{year}-";
@@ -116,7 +138,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         string? tipoUsuario = null,
         string? carrera = null)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TodayInLibrary();
         var normalizedSearch = BookService.NormalizeSearchText(search);
         var cleanSearch = search.Trim();
 
@@ -182,7 +204,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         string? tipoUsuario = null,
         string? carrera = null)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TodayInLibrary();
         var loans = await db.Loans
             .Include(l => l.Book)
                 .ThenInclude(b => b!.Shelf)
@@ -286,7 +308,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
 
         var control = req.ControlNumber.Trim();
         var now = DateTime.UtcNow;
-        var today = DateOnly.FromDateTime(now);
+        var today = TodayInLibrary();
 
         var user = await ResolveUserAsync(control);
         if (user is null)
@@ -388,7 +410,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         }
 
         var now = DateTime.UtcNow;
-        var today = DateOnly.FromDateTime(now);
+        var today = TodayInLibrary();
         loan.ReturnDate = today;
         loan.DateUpdate = now;
 
@@ -421,7 +443,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         }
 
         var now = DateTime.UtcNow;
-        var today = DateOnly.FromDateTime(now);
+        var today = TodayInLibrary();
         // Si ya estaba vencido o por vencer, al renovar se añaden otros 3 días hábiles al plazo de entrega
         var baseDate = loan.DueDate < today ? today : loan.DueDate;
         loan.DueDate = AddBusinessDays(baseDate, RenewalAdditionalBusinessDays);
