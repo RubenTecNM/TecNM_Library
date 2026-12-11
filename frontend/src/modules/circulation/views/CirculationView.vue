@@ -65,8 +65,14 @@ function formatShortDate(date: Date): string {
 }
 
 function addDaysToShortDate(daysToAdd: number): string {
+  // El plazo oficial es de días hábiles (lunes a viernes), igual que en el backend.
   const target = new Date()
-  target.setDate(target.getDate() + daysToAdd)
+  let added = 0
+  while (added < daysToAdd) {
+    target.setDate(target.getDate() + 1)
+    const weekday = target.getDay()
+    if (weekday !== 0 && weekday !== 6) added++
+  }
   return formatShortDate(target)
 }
 
@@ -536,7 +542,7 @@ async function handleLoanSubmit() {
         loanDate: formatShortDate(new Date()),
         dueDate: addDaysToShortDate(3),
         state: 'en_tiempo',
-        statusText: 'En tiempo (Plazo 3 días)',
+        statusText: 'En tiempo',
         isOverdue: false,
         isDueToday: false,
         hasEnrollmentBlock: false,
@@ -1334,7 +1340,7 @@ onBeforeUnmount(() => {
                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800"
                     >
                       <span class="w-1.5 h-1.5 rounded-full bg-red-600"></span>
-                      Vencido ({{ loan.daysOverdue ?? 1 }} d)
+                      Vencido
                     </span>
                     <span
                       v-else-if="loan.isDueToday"

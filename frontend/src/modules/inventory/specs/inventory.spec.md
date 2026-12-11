@@ -25,6 +25,10 @@
 - Un ejemplar **en proceso de baja** tampoco puede pasar a En catálogo: en
   Cambiar Estado y Editar Ficha solo se le ofrecen Disponible y En reparación
   (además de su estatus actual en Editar Ficha), y el backend lo rechaza.
+- **Varios temas por libro:** al registrar un ejemplar se pueden seleccionar
+  uno o más temas (relación N:M `Book_Topic`); el alta envía `topicIds` con
+  todos los seleccionados y al editar se conservan todos los temas actuales
+  del ejemplar.
 
 ## Criterios de aceptación
 

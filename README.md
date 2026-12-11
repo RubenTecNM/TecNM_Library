@@ -261,7 +261,7 @@ MODULE_ACCESS_AUTHORIZE_URL=https://localhost:5173/api/modules/authorize
 docker compose up -d --build
 ```
 
-**Alternativa guiada:** `.\install.ps1` (Windows) o `./install.sh` (Linux/Debian) verifican Docker, crean `.env` si falta, levantan PostgreSQL, aplican los **inserts obligatorios** (`database/scripts/seed-required.sql`: Topic, Book, Major, user_access + prerrequisitos) y la auditoría idempotente **sin borrar volúmenes**, levantan backend/Nginx y esperan la salud. Nunca ejecutan `docker compose down -v`.
+**Alternativa guiada:** `.\install.ps1` (Windows) o `./install.sh` (Linux/Debian) verifican Docker, crean `.env` si falta, levantan PostgreSQL, aplican los **inserts obligatorios** (`database/scripts/seed-required.sql`: Topic, Book, Major, user_access + prerrequisitos) y la auditoría idempotente **sin borrar volúmenes**, levantan backend/Nginx y esperan la salud. Nunca ejecutan `docker compose down -v`. Con `-WithReplication` (PowerShell) o `--with-replication` (bash) levantan además la réplica maestro–esclavo y verifican su streaming.
 
 ### 4. Puertos y URLs de acceso
 

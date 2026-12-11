@@ -68,3 +68,7 @@ Thumbs.db
 
 # Python helper caches
 __pycache__/
+
+# Database backup artifacts (generated locally by database/scripts/backup-*.sh;
+# keep dumps/basebackups outside Git — see AGENTS.md)
+database/backups/

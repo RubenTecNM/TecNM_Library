@@ -13,6 +13,7 @@ export interface LoanRecord {
   cutter?: string | null
   studentName: string
   controlNumber: string
+  borrowerType?: string
   careerKey: string
   careerLabel: string
   loanDate: string

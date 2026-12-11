@@ -67,6 +67,7 @@ export interface CreateBookPayload {
   columnNumber: number
   levelNumber: number
   topicId: number
+  topicIds?: number[]
   statusId?: number
   shelfId?: number
   shelfName?: string

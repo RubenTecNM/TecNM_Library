@@ -47,6 +47,50 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         return current;
     }
 
+    /// <summary>
+    /// Cuenta los días hábiles (lunes a viernes) que quedan desde hoy
+    /// (excluido) hasta el vencimiento (incluido). La etiqueta de estatus
+    /// usa este conteo: el plazo es de 3 días hábiles aunque el calendario
+    /// sume un fin de semana intermedio.
+    /// </summary>
+    public static int CountRemainingBusinessDays(DateOnly today, DateOnly dueDate)
+    {
+        var remaining = 0;
+        var current = today;
+        while (current < dueDate)
+        {
+            current = current.AddDays(1);
+            if (current.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            {
+                remaining++;
+            }
+        }
+
+        return remaining;
+    }
+
+    /// <summary>
+    /// Fecha actual en la zona horaria de la biblioteca (America/Monterrey).
+    /// Usar UTC aquí adelantaba el "hoy" 6 horas: después de las 18:00 locales
+    /// el préstamo ya se contaba como de un día hábil después.
+    /// </summary>
+    public static DateOnly TodayInLibrary()
+    {
+        try
+        {
+            var libraryTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/Monterrey");
+            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, libraryTimeZone));
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return DateOnly.FromDateTime(DateTime.Now);
+        }
+        catch (InvalidTimeZoneException)
+        {
+            return DateOnly.FromDateTime(DateTime.Now);
+        }
+    }
+
     private async Task<string> GenerateNextLoanFolioAsync(int year)
     {
         var prefix = $"PR-{year}-";
@@ -94,7 +138,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         string? tipoUsuario = null,
         string? carrera = null)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TodayInLibrary();
         var normalizedSearch = BookService.NormalizeSearchText(search);
         var cleanSearch = search.Trim();
 
@@ -160,7 +204,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         string? tipoUsuario = null,
         string? carrera = null)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = TodayInLibrary();
         var loans = await db.Loans
             .Include(l => l.Book)
                 .ThenInclude(b => b!.Shelf)
@@ -208,7 +252,9 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
                 BookTitle: l.BookTitle,
                 DueDate: l.DueDate,
                 DaysOverdue: l.DaysOverdue,
-                BlockReason: l.EnrollmentBlockReason ?? "Bloqueo de inscripción activo por ejemplar vencido pendiente de entrega."
+                BlockReason: l.EnrollmentBlockReason ?? (l.BorrowerType == "Alumno"
+                    ? "Bloqueo de inscripción activo por ejemplar vencido pendiente de entrega."
+                    : "Bloqueo de préstamos activo por ejemplar vencido pendiente de entrega.")
             ))
             .ToList();
 
@@ -228,8 +274,12 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
                     Time: timeStamp.ToString("HH:mm 'hrs'", CultureInfo.InvariantCulture),
                     StudentInfo: $"{user?.FullName ?? "Usuario"} (No. {control})",
                     Detail: wasOverdueWhenReturned
-                        ? "Entregado con retraso • Bloqueo de inscripción liberado"
-                        : "En buen estado • Sin bloqueo de inscripción",
+                        ? (user?.IsStudent == true
+                            ? "Entregado con retraso • Bloqueo de inscripción liberado"
+                            : "Entregado con retraso • Bloqueo de préstamos liberado")
+                        : (user?.IsStudent == true
+                            ? "En buen estado • Sin bloqueo de inscripción"
+                            : "En buen estado • Sin bloqueo de préstamos"),
                     WasBlocked: wasOverdueWhenReturned
                 );
             })
@@ -264,7 +314,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
 
         var control = req.ControlNumber.Trim();
         var now = DateTime.UtcNow;
-        var today = DateOnly.FromDateTime(now);
+        var today = TodayInLibrary();
 
         var user = await ResolveUserAsync(control);
         if (user is null)
@@ -285,7 +335,8 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
 
         if (hasOverdueLoan)
         {
-            return (null, $"BLOQUEO DE INSCRIPCIÓN ACTIVO: El solicitante {user.FullName} ({control}) tiene un ejemplar vencido pendiente de entrega. Debe devolverlo para liberar su bloqueo.", true);
+            var blockTitle = user.IsStudent ? "BLOQUEO DE INSCRIPCIÓN ACTIVO" : "BLOQUEO DE PRÉSTAMOS ACTIVO";
+            return (null, $"{blockTitle}: El solicitante {user.FullName} ({control}) tiene un ejemplar vencido pendiente de entrega. Debe devolverlo para liberar su bloqueo.", true);
         }
 
         // Buscar el libro en el catálogo oficial de Inventario por folio
@@ -366,7 +417,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         }
 
         var now = DateTime.UtcNow;
-        var today = DateOnly.FromDateTime(now);
+        var today = TodayInLibrary();
         loan.ReturnDate = today;
         loan.DateUpdate = now;
 
@@ -399,7 +450,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         }
 
         var now = DateTime.UtcNow;
-        var today = DateOnly.FromDateTime(now);
+        var today = TodayInLibrary();
         // Si ya estaba vencido o por vencer, al renovar se añaden otros 3 días hábiles al plazo de entrega
         var baseDate = loan.DueDate < today ? today : loan.DueDate;
         loan.DueDate = AddBusinessDays(baseDate, RenewalAdditionalBusinessDays);
@@ -513,7 +564,6 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         var isReturned = loan.ReturnDate.HasValue;
         var isOverdue = !isReturned && loan.DueDate < today;
         var isDueToday = !isReturned && !isOverdue && loan.DueDate == today;
-        var daysDiff = loan.DueDate.DayNumber - today.DayNumber;
         var daysOverdue = isOverdue ? Math.Max(1, today.DayNumber - loan.DueDate.DayNumber) : 0;
 
         string state;
@@ -531,7 +581,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
             state = "devuelto";
             daysOverdue = delayDays;
             returnStatus = isLateReturn
-                ? $"Con Retraso ({delayDays} {(delayDays == 1 ? "día" : "días")})"
+                ? "Con Retraso"
                 : "A Tiempo";
             statusText = returnStatus;
         }
@@ -539,23 +589,27 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         {
             state = "vencido";
             hasEnrollmentBlock = true;
-            statusText = $"Vencido (-{daysOverdue} {(daysOverdue == 1 ? "día" : "días")}) • Bloqueo de Inscripción";
-            enrollmentBlockReason = $"Bloqueo de inscripción activo por retraso de {daysOverdue} {(daysOverdue == 1 ? "día" : "días")} en entrega del folio {folio}.";
+            // Al alumno se le bloquea la inscripción; al personal (docente/
+            // administrativo) solo se le bloquean nuevos préstamos.
+            var blockLabel = borrowerType == "Alumno" ? "Bloqueo de Inscripción" : "Bloqueo de Préstamos";
+            statusText = $"Vencido • {blockLabel}";
+            enrollmentBlockReason = borrowerType == "Alumno"
+                ? $"Bloqueo de inscripción activo por retraso de {daysOverdue} {(daysOverdue == 1 ? "día" : "días")} en entrega del folio {folio}."
+                : $"Bloqueo de préstamos activo por retraso de {daysOverdue} {(daysOverdue == 1 ? "día" : "días")} en entrega del folio {folio}.";
         }
         else if (isDueToday)
         {
             state = "vence_hoy";
-            statusText = "Vence Hoy (Plazo 3 días)";
+            statusText = "Vence Hoy";
         }
         else
         {
             state = "en_tiempo";
-            var remaining = Math.Max(1, daysDiff);
-            statusText = $"En tiempo ({remaining} {(remaining == 1 ? "día" : "días")})";
+            statusText = "En tiempo";
         }
 
         var careerDisplay = hasEnrollmentBlock
-            ? $"{major} • BLOQUEO DE INSCRIPCIÓN"
+            ? $"{major} • {(borrowerType == "Alumno" ? "BLOQUEO DE INSCRIPCIÓN" : "BLOQUEO DE PRÉSTAMOS")}"
             : major;
 
         return new CirculationLoanDto(

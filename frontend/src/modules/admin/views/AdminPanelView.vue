@@ -453,7 +453,7 @@ onBeforeUnmount(() => {
 
                 <div class="flex flex-col gap-1">
                   <label class="font-label-lg text-label-lg text-on-surface font-semibold flex items-center gap-1" for="userCodeInput">
-                    <span>Matrícula / Clave Nómina</span>
+                    <span>Identificador</span>
                     <span class="text-error font-bold">*</span>
                   </label>
                   <div class="relative">

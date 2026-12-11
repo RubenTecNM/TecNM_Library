@@ -31,4 +31,4 @@ docker run --rm -v "${PWD}/scripts:/scripts" grafana/k6 run /scripts/stress-heal
 | Restauración simulada | BD temporal `tecnm_drill_restore` creada desde el respaldo completo; conteos restaurados: `book=166`, `loan=3`, `visit=1`, `auditlog=51`; BD temporal eliminada al terminar |
 | Procedimiento | Escritura: `pg_dump`/`psql --single-transaction` vía `/admin/backups`; scripts: `database/scripts/backup-full.sh`, `backup-incremental.sh`, `restore-disaster-recovery.sh` |
 
-> Nota: los dumps binarios se conservan fuera de Git (respaldo local de la migración PG17→PG19: `database/backups/pre_pg19_migration.sql`); este documento registra hashes, tamaños y conteos como evidencia reproducible.
+> Nota: los dumps/basebackups son artefactos locales fuera de Git (`database/backups/` está en `.gitignore` y se regenera con `database/scripts/backup-*.sh`; incluye la copia local de la migración PG17→PG19). Este documento registra hashes, tamaños y conteos como evidencia reproducible.

@@ -7,12 +7,15 @@
     - Levanta PostgreSQL, aplica seeds obligatorios (Topic, Book, Major, user_access)
       y la auditoría idempotente SIN borrar volúmenes ni datos.
     - Levanta backend + Nginx y espera la salud de la API.
+    - Con -WithReplication levanta también el stack maestro/réplica (docker/) y
+      verifica el streaming de la réplica. Sin ese switch no se toca ese stack.
 .NOTES
     No ejecuta nunca `docker compose down -v`. No imprime secretos.
 #>
 [CmdletBinding()]
 param(
-    [int]$HealthTimeoutSeconds = 180
+    [int]$HealthTimeoutSeconds = 180,
+    [switch]$WithReplication
 )
 
 $ErrorActionPreference = 'Stop'
@@ -104,6 +107,22 @@ while ((Get-Date) -lt $deadline -and -not $healthy) {
     if (-not $healthy) { Start-Sleep -Seconds 3 }
 }
 if (-not $healthy) { throw "La API no respondio en $HealthTimeoutSeconds s. Revisa: docker compose logs backend nginx" }
+
+if ($WithReplication) {
+    Write-Step 'Levantando replica maestro-esclavo (stack separado)'
+    Invoke-Checked { docker compose --env-file .env -f docker\docker-compose.replication.yml up -d } 'No se pudo levantar la replica'
+
+    $replicaReady = $false
+    for ($i = 0; $i -lt 60 -and -not $replicaReady; $i++) {
+        $inRecovery = docker compose --env-file .env -f docker\docker-compose.replication.yml exec -T db_replica psql -U $dbUser -d $dbName -Atc 'SELECT pg_is_in_recovery();' 2>$null
+        $replicaReady = ($LASTEXITCODE -eq 0 -and "$inRecovery".Trim() -eq 't')
+        if (-not $replicaReady) { Start-Sleep -Seconds 3 }
+    }
+    if (-not $replicaReady) { throw 'La replica no llego a standby a tiempo. Revisa: docker compose -f docker/docker-compose.replication.yml logs db_replica' }
+
+    $streaming = docker compose --env-file .env -f docker\docker-compose.replication.yml exec -T db_master psql -U $dbUser -d $dbName -Atc 'SELECT count(*) FROM pg_stat_replication WHERE state = ''streaming'';'
+    Write-Host "Replica en standby (pg_is_in_recovery=t); conexiones streaming en maestro: $streaming"
+}
 
 Write-Host "`nInstalacion completa." -ForegroundColor Green
 Write-Host "Frontend:  https://localhost:$frontendPort"

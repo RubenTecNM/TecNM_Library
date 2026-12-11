@@ -143,7 +143,7 @@ function mapLoanToHistory(loan: LoanRecord): ReturnHistoryItem {
     daysLate,
     complianceLabel: isLate ? `Con retraso (${daysLate} ${daysLate === 1 ? 'día' : 'días'})` : 'A tiempo',
     observations: isLate
-      ? `Entrega recibida con ${daysLate} día(s) de retraso. Bloqueo de inscripción liberado tras recepción física.`
+      ? `Entrega recibida con ${daysLate} día(s) de retraso. ${loan.borrowerType === 'Alumno' ? 'Bloqueo de inscripción' : 'Bloqueo de préstamos'} liberado tras recepción física.`
       : 'Ejemplar devuelto dentro del plazo oficial en óptimas condiciones físicas.',
   }
 }
@@ -203,11 +203,14 @@ const complianceEvaluation = computed(() => {
   }
   const diffDays = Math.ceil((returnParsed.getTime() - dueParsed.getTime()) / (1000 * 60 * 60 * 24))
   if (diffDays > 0) {
+    const isAlumno = (selectedLoan.value.borrowerType ?? '').toLowerCase() === 'alumno'
     return {
       status: 'late' as const,
       daysLate: diffDays,
       title: `Con retraso de ${diffDays} ${diffDays === 1 ? 'día' : 'días'}`,
-      detail: 'Corresponde sanción administrativa temporal conforme al reglamento.',
+      detail: isAlumno
+        ? 'Corresponde bloqueo temporal de inscripción y de nuevos préstamos conforme al reglamento.'
+        : 'Corresponde bloqueo temporal de nuevos préstamos conforme al reglamento.',
     }
   }
   return {

@@ -72,7 +72,8 @@ public record CreateBookRequest(
     int StatusId = 0,
     int ShelfId = 0,
     string? ShelfName = null,
-    IReadOnlyList<string>? Topics = null
+    IReadOnlyList<string>? Topics = null,
+    IReadOnlyList<int>? TopicIds = null
 );
 
 public record UpdateBookRequest(
