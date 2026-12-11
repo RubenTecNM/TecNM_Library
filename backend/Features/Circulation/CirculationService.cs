@@ -252,7 +252,9 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
                 BookTitle: l.BookTitle,
                 DueDate: l.DueDate,
                 DaysOverdue: l.DaysOverdue,
-                BlockReason: l.EnrollmentBlockReason ?? "Bloqueo de inscripción activo por ejemplar vencido pendiente de entrega."
+                BlockReason: l.EnrollmentBlockReason ?? (l.BorrowerType == "Alumno"
+                    ? "Bloqueo de inscripción activo por ejemplar vencido pendiente de entrega."
+                    : "Bloqueo de préstamos activo por ejemplar vencido pendiente de entrega.")
             ))
             .ToList();
 
@@ -272,8 +274,12 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
                     Time: timeStamp.ToString("HH:mm 'hrs'", CultureInfo.InvariantCulture),
                     StudentInfo: $"{user?.FullName ?? "Usuario"} (No. {control})",
                     Detail: wasOverdueWhenReturned
-                        ? "Entregado con retraso • Bloqueo de inscripción liberado"
-                        : "En buen estado • Sin bloqueo de inscripción",
+                        ? (user?.IsStudent == true
+                            ? "Entregado con retraso • Bloqueo de inscripción liberado"
+                            : "Entregado con retraso • Bloqueo de préstamos liberado")
+                        : (user?.IsStudent == true
+                            ? "En buen estado • Sin bloqueo de inscripción"
+                            : "En buen estado • Sin bloqueo de préstamos"),
                     WasBlocked: wasOverdueWhenReturned
                 );
             })
@@ -329,7 +335,8 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
 
         if (hasOverdueLoan)
         {
-            return (null, $"BLOQUEO DE INSCRIPCIÓN ACTIVO: El solicitante {user.FullName} ({control}) tiene un ejemplar vencido pendiente de entrega. Debe devolverlo para liberar su bloqueo.", true);
+            var blockTitle = user.IsStudent ? "BLOQUEO DE INSCRIPCIÓN ACTIVO" : "BLOQUEO DE PRÉSTAMOS ACTIVO";
+            return (null, $"{blockTitle}: El solicitante {user.FullName} ({control}) tiene un ejemplar vencido pendiente de entrega. Debe devolverlo para liberar su bloqueo.", true);
         }
 
         // Buscar el libro en el catálogo oficial de Inventario por folio
@@ -582,8 +589,13 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         {
             state = "vencido";
             hasEnrollmentBlock = true;
-            statusText = $"Vencido (-{daysOverdue} {(daysOverdue == 1 ? "día" : "días")}) • Bloqueo de Inscripción";
-            enrollmentBlockReason = $"Bloqueo de inscripción activo por retraso de {daysOverdue} {(daysOverdue == 1 ? "día" : "días")} en entrega del folio {folio}.";
+            // Al alumno se le bloquea la inscripción; al personal (docente/
+            // administrativo) solo se le bloquean nuevos préstamos.
+            var blockLabel = borrowerType == "Alumno" ? "Bloqueo de Inscripción" : "Bloqueo de Préstamos";
+            statusText = $"Vencido (-{daysOverdue} {(daysOverdue == 1 ? "día" : "días")}) • {blockLabel}";
+            enrollmentBlockReason = borrowerType == "Alumno"
+                ? $"Bloqueo de inscripción activo por retraso de {daysOverdue} {(daysOverdue == 1 ? "día" : "días")} en entrega del folio {folio}."
+                : $"Bloqueo de préstamos activo por retraso de {daysOverdue} {(daysOverdue == 1 ? "día" : "días")} en entrega del folio {folio}.";
         }
         else if (isDueToday)
         {
@@ -598,7 +610,7 @@ public sealed class CirculationService(TecNMDbContext db, ILoginUserDirectory us
         }
 
         var careerDisplay = hasEnrollmentBlock
-            ? $"{major} • BLOQUEO DE INSCRIPCIÓN"
+            ? $"{major} • {(borrowerType == "Alumno" ? "BLOQUEO DE INSCRIPCIÓN" : "BLOQUEO DE PRÉSTAMOS")}"
             : major;
 
         return new CirculationLoanDto(
