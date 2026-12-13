@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📚 TecNM Library — Sistema de Gestión Bibliotecaria
+# 📚 TecNM Library | Sistema de Gestión Bibliotecaria
 
 **Tecnológico Nacional de México • Campus Monclova**
 
