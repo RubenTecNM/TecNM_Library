@@ -409,8 +409,8 @@ TecNM_Library/
   - *Administración de Servidores / Contenedores* (`IFH-1002`) — Orquestación Docker, Nginx HTTPS, volúmenes persistentes, límites de recursos y seguridad por `.env` en Debian 13.
 
 ### Equipo de Desarrollo
-- **Rosalinda Cedillo Osornio**
-- **Odeth Ayellén Peña Gómez**
+- **Rosalinda Cedillo Osornio** (https://github.com/Rositapro)
+- **Odeth Ayellén Peña Gómez** (https://github.com/OdethLen)
 
 ### Licencia
 Proyecto desarrollado con fines **académicos e institucionales** para el **Tecnológico Nacional de México — Campus Monclova**.
