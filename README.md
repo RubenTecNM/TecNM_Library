@@ -17,6 +17,44 @@ Sistema web institucional para el control integral del acervo bibliográfico, ci
 
 ---
 
+## 🎯 Problemática y Objetivo del Proyecto
+
+### Problemática
+Actualmente la biblioteca del TecNM Campus Monclova opera con hojas de cálculo en Excel y registros en papel; las operaciones diarias se manejan completamente en archivos locales sin sincronización entre el turno matutino y vespertino. Esto provoca búsquedas lentas del acervo, errores de captura y folios duplicados en préstamos y asistencias, reportes mensuales y semestrales tardados, ausencia de trazabilidad sobre quién modifica cada registro y un alto riesgo de pérdida de información al no contar con respaldos verificables.
+
+### Objetivo General
+Desarrollar e implementar un sistema web institucional contenerizado e integrado al servicio central de autenticación **`TecNM_LoginControl`**, que centralice en tiempo real la gestión del acervo bibliográfico, préstamos, devoluciones, asistencias y analítica ejecutiva sobre **PostgreSQL 19**, garantizando segregación de funciones por rol, auditoría automática de movimientos y continuidad operativa mediante copias de seguridad con restauración atómica.
+
+---
+
+## 👥 Roles y Permisos del Sistema
+
+El acceso se rige por una política **denegar por defecto** (`401` sin sesión / `403` sin permiso). Todo usuario autenticado mediante `TecNM_LoginControl` recibe el rol **Lector** por defecto salvo que su correo tenga un rol asignado en `user_access` (ver [specs/authorization.spec.md](specs/authorization.spec.md)).
+
+| Rol | Tipo de Perfil | Qué puede hacer | Módulos / Rutas Autorizadas |
+| :--- | :--- | :--- | :--- |
+| **Lector** *(Default)* | Consulta | Buscar libros en tiempo real, ver disponibilidad, ficha técnica y ubicación física (`estante.columna.nivel`). No puede editar ni dar de baja. | `/inventory` (`GET /api/books*`) |
+| **Bibliotecario** | Operación Diaria | Gestionar inventario completo (alta, edición, bajas, estantes, temas y editoriales), registrar préstamos, renovaciones y devoluciones (incluyendo reporte de daños), capturar asistencias diarias y consultar el Dashboard. | `/inventory`, `/circulation`, `/returns`, `/attendance`, `/dashboard` |
+| **Admin** | Gobierno TI | Administrar accesos y roles por correo (`user_access`), revisar el historial de auditoría de las 14 tablas con detalle campo a campo (`GET /api/audit`), descargar reportes CSV (`/api/reports/*`) y generar, descargar, eliminar o restaurar copias de seguridad (`.sql.gz`). | `/admin`, `/admin/backups` |
+
+```mermaid
+flowchart LR
+    Login["🔐 TecNM_LoginControl<br/>Sesión Institucional"] --> Access{"📋 Tabla user_access<br/>Resolución de Rol por Correo"}
+
+    Access -->|Por defecto| Lector["📖 Lector<br/>Solo Consulta"]
+    Access -->|role_id = 2| Biblio["🧑‍💼 Bibliotecario<br/>Operación Diaria"]
+    Access -->|role_id = 1| Admin["🛡️ Admin<br/>Gobierno TI"]
+
+    Lector --> M1["Inventario solo lectura<br/>GET /api/books*"]
+    Biblio --> M2["Inventario CRUD<br/>Estantes, Temas, Editoriales"]
+    Biblio --> M3["Préstamos y Devoluciones<br/>/api/circulation/*"]
+    Biblio --> M4["Asistencias y Dashboard<br/>/api/attendance · /api/dashboard"]
+    Admin --> M5["Panel de Control<br/>Accesos + Auditoría /api/audit"]
+    Admin --> M6["Copias de Seguridad<br/>/api/backups + Reportes CSV"]
+```
+
+---
+
 ## ✨ Características Principales
 
 | Módulo | Funcionalidades Clave |
@@ -365,9 +403,10 @@ TecNM_Library/
 ### Institución y Proyecto Integrador
 - **Institución:** Tecnológico Nacional de México — Campus Monclova
 - **Asignaturas integradas:**
-  - *Tópicos de Base de Datos* (`IFF-1026`) — Normalización 3FN, vistas analíticas, particionamiento y auditoría.
-  - *Programación Web / Servicios RESTful* (`IFF-1019`) — API RESTful en .NET 10 desacoplada del cliente Vue 3.
-  - *Administración de Servidores / Contenedores* (`IFH-1002`) — Orquestación Docker, Nginx, volúmenes persistentes y seguridad por `.env`.
+  - *Fundamentos de Gestión de Servicios de TI* (`IFE-1014`) — Modelado de procesos BPMN, catálogo de servicios institucional, acuerdos SLA (Uptime 99%, RPO/RTO), gestión de riesgos, incidentes y cambios.
+  - *Tópicos de Base de Datos* (`IFF-1026`) — Normalización 3FN, vistas analíticas, particionamiento, replicación, auditoría con triggers y respaldos.
+  - *Programación en Ambiente Cliente-Servidor / Servicios RESTful* (`IFF-1019`) — API RESTful en .NET 10 desacoplada del cliente Vue 3 e identidad federada.
+  - *Administración de Servidores / Contenedores* (`IFH-1002`) — Orquestación Docker, Nginx HTTPS, volúmenes persistentes, límites de recursos y seguridad por `.env` en Debian 13.
 
 ### Equipo de Desarrollo
 - **Rosalinda Cedillo Osornio**
@@ -375,3 +414,16 @@ TecNM_Library/
 
 ### Licencia
 Proyecto desarrollado con fines **académicos e institucionales** para el **Tecnológico Nacional de México — Campus Monclova**.
+
+```text
+       .--.                   .---.
+   .---|__|           .-.     |~~~|
+.--|===|--|_          |_|     |~~~|--.
+|  |===|  |'\     .---!~|  .--|   |--|
+|%%|   |  |.'\    |===| |--|%%|   |  |
+|%%|   |  |\.'\   |   | |__|  |   |  |
+|  |   |  | \  \  |===| |==|  |   |  |
+|  |   |__|  \.'\ |   |_|__|  |~~~|__|
+|  |===|--|   \.'\|===|~|--|%%|~~~|--|
+^--^---'--^    `-'`---^-^--^--^---'--' hjw
+```
